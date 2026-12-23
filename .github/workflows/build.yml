@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
 
@@ -54,34 +55,36 @@ jobs:
             -project ios/UsbWebcam.xcodeproj -target UsbWebcam \
             -configuration Debug -sdk iphonesimulator \
             CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build"
-      - name: Send numbers from the app to the script
+      - name: Send video from the app to the PC code
         run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q $(grep -E '^(av|numpy)==' pc/requirements.txt)
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/UsbWebcam.app
           xcrun simctl launch "$UDID" io.github.jakub-adam.usbwebcam
           python3 pc/tests/fake_usbmux.py 27099 &
-          export USBMUXD_SOCKET_ADDRESS=127.0.0.1:27099
-          python3 pc/cable_test.py --count 100 --give-up 120 &
-          SCRIPT=$!
-          for _ in $(seq 60); do
-            sleep 2
-            kill -0 $SCRIPT 2>/dev/null || break
-            xcrun simctl io "$UDID" screenshot connected.png >/dev/null 2>&1 || true
-          done
-          wait $SCRIPT
-          echo "Second run: the app has to accept a new connection."
-          python3 pc/cable_test.py --count 20 --give-up 30
+          (sleep 8; xcrun simctl io "$UDID" screenshot screen.png) &
+          USBMUXD_SOCKET_ADDRESS=127.0.0.1:27099 "$RUNNER_TEMP/venv/bin/python" pc/tests/check_app.py
+      - name: Save the screen for a look
+        if: always()
+        run: test -f screen.png || xcrun simctl io "$UDID" screenshot screen.png
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: simulator-screenshot
-          path: connected.png
+          name: simulator-pictures
+          path: |
+            screen.png
+            video.png
           if-no-files-found: warn
 
   pc:
-    name: PC script tests
+    name: PC tests
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -r pc/requirements.txt
       - run: python -m unittest discover -s pc/tests -v

@@ -1,7 +1,7 @@
 """Stands in for Apple's USB service, so the PC side can be tested without an iPhone.
 
 A "Connect" request is passed on to the same port on this computer. Run directly, it
-lets cable_test.py talk to the app in the iPhone simulator.
+lets the PC app talk to the app in the iPhone simulator.
 """
 
 import plistlib
@@ -60,8 +60,22 @@ class FakeUsbmux:
             with phone:
                 phone.settimeout(None)
                 self._reply(client, tag, {"MessageType": "Result", "Number": 0})
-                while data := phone.recv(4096):
-                    client.sendall(data)
+                threading.Thread(target=self._pass_on, args=(client, phone), daemon=True).start()
+                self._pass_on(phone, client)
+
+    @staticmethod
+    def _pass_on(source, target):
+        """Copies bytes one way until either side hangs up, then ends the other side too."""
+        try:
+            while data := source.recv(65536):
+                target.sendall(data)
+        except OSError:
+            pass
+        for sock in (source, target):
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     @staticmethod
     def _reply(client, tag, message):

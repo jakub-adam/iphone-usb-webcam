@@ -1,0 +1,123 @@
+import CoreMedia
+import Foundation
+import VideoToolbox
+
+struct EncodedFrame {
+    /// H.264 in Annex B form. Keyframes carry the SPS and PPS that a decoder needs to start.
+    let data: Data
+    let isKeyframe: Bool
+    let capturedAt: Int64
+}
+
+/// Compresses pictures to H.264 on the phone's video chip.
+final class VideoEncoder {
+    struct Failure: LocalizedError {
+        let step: String
+        let code: OSStatus
+        var errorDescription: String? { "Video encoder: \(step) failed (\(code))" }
+    }
+
+    private let session: VTCompressionSession
+
+    init(width: Int32, height: Int32, fps: Int, bitrate: Int) throws {
+        var created: VTCompressionSession?
+        let status = VTCompressionSessionCreate(
+            allocator: nil, width: width, height: height, codecType: kCMVideoCodecType_H264,
+            encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
+            outputCallback: nil, refcon: nil, compressionSessionOut: &created
+        )
+        guard status == noErr, let created else { throw Failure(step: "start", code: status) }
+        session = created
+
+        // Without these there would be extra delay or no way to start decoding.
+        try set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
+        try set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
+        try set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
+        try set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
+        try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, fps as CFNumber)
+        try set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 1 as CFNumber)
+
+        // These help, but not every encoder has them.
+        try? set(kVTCompressionPropertyKey_ExpectedFrameRate, fps as CFNumber)
+        try? set(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue)
+        // At most 1.5 times the bitrate in any one second.
+        try? set(kVTCompressionPropertyKey_DataRateLimits, [bitrate * 3 / 16, 1] as CFArray)
+        try? set(kVTCompressionPropertyKey_ColorPrimaries, kCMFormatDescriptionColorPrimaries_ITU_R_709_2)
+        try? set(kVTCompressionPropertyKey_TransferFunction, kCMFormatDescriptionTransferFunction_ITU_R_709_2)
+        try? set(kVTCompressionPropertyKey_YCbCrMatrix, kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2)
+
+        VTCompressionSessionPrepareToEncodeFrames(session)
+    }
+
+    deinit {
+        VTCompressionSessionInvalidate(session)
+    }
+
+    /// Calls `completion` on one of the encoder's own threads, with nil if the frame was lost.
+    func encode(
+        _ picture: CVPixelBuffer, at time: CMTime, capturedAt: Int64,
+        completion: @escaping (EncodedFrame?) -> Void
+    ) {
+        let status = VTCompressionSessionEncodeFrame(
+            session, imageBuffer: picture, presentationTimeStamp: time, duration: .invalid,
+            frameProperties: nil, infoFlagsOut: nil
+        ) { status, _, sample in
+            guard status == noErr, let sample else { return completion(nil) }
+            completion(Self.annexB(sample, capturedAt: capturedAt))
+        }
+        if status != noErr { completion(nil) }
+    }
+
+    private func set(_ key: CFString, _ value: CFTypeRef?) throws {
+        let status = VTSessionSetProperty(session, key: key, value: value)
+        guard status == noErr else { throw Failure(step: key as String, code: status) }
+    }
+
+    /// The encoder puts a 4-byte length before each part. Decoders on the PC want a start
+    /// code there instead, and the SPS and PPS in the stream.
+    private static func annexB(_ sample: CMSampleBuffer, capturedAt: Int64) -> EncodedFrame? {
+        guard let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
+        let startCode: [UInt8] = [0, 0, 0, 1]
+        let length = CMBlockBufferGetDataLength(block)
+
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+        let isKeyframe = !(attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
+
+        var data = Data(capacity: length + 256)
+        if isKeyframe, let format = CMSampleBufferGetFormatDescription(sample) {
+            var count = 0
+            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+                format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil,
+                parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil
+            )
+            for index in 0..<count {
+                var pointer: UnsafePointer<UInt8>?
+                var size = 0
+                let status = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+                    format, parameterSetIndex: index, parameterSetPointerOut: &pointer, parameterSetSizeOut: &size,
+                    parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil
+                )
+                guard status == noErr, let pointer else { return nil }
+                data.append(contentsOf: startCode)
+                data.append(pointer, count: size)
+            }
+        }
+
+        let start = data.count
+        data.count += length
+        let isValid = data.withUnsafeMutableBytes { buffer -> Bool in
+            guard let base = buffer.baseAddress,
+                  CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base + start) == noErr
+            else { return false }
+            var offset = start
+            while offset + 4 <= buffer.count {
+                let size = Int(UInt32(bigEndian: buffer.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
+                guard size > 0, offset + 4 + size <= buffer.count else { return false }
+                for index in 0..<4 { buffer[offset + index] = startCode[index] }
+                offset += 4 + size
+            }
+            return offset == buffer.count
+        }
+        return isValid ? EncodedFrame(data: data, isKeyframe: isKeyframe, capturedAt: capturedAt) : nil
+    }
+}
