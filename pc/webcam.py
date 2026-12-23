@@ -268,7 +268,11 @@ class Window(QWidget):
         self.preview_button = QPushButton("Hide preview")
         self.preview_button.clicked.connect(self.toggle_preview)
         top = QHBoxLayout()
+        self.in_use = QLabel("Camera in use", objectName="caption")
+        self.in_use.setToolTip("Another program, such as OBS, is showing the iPhone's picture right now.")
         top.addWidget(self.status)
+        top.addSpacing(10)
+        top.addWidget(self.in_use)
         top.addStretch()
         top.addWidget(self.preview_button)
 
@@ -335,6 +339,8 @@ class Window(QWidget):
         if self.status.property("connected") != connected:
             self.status.setProperty("connected", connected)
             self.status.style().polish(self.status)
+
+        self.in_use.setVisible(self.receiver.camera.is_watched)
 
         if not connected:
             self.empty.setText(self.receiver.message)

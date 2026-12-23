@@ -17,6 +17,7 @@ from av.codec.hwaccel import HWAccel
 
 import protocol
 import usbmux
+from virtual_camera import VirtualCamera
 
 HELP = {
     usbmux.ServiceNotRunning: "Open iTunes and leave it open.",
@@ -124,6 +125,7 @@ class Receiver:
         self._sock: socket.socket | None = None
         self._send_lock = threading.Lock()
         self.settings: dict | None = None  # what the phone says it is set to
+        self.camera = VirtualCamera()
         self._thread = threading.Thread(target=self._run, name="receiver", daemon=True)
 
     def start(self):
@@ -218,6 +220,9 @@ class Receiver:
                 self._send(sock, protocol.pack_ping(now_us()))
                 next_ping = time.monotonic() + PING_EVERY
 
+            if self.settings and (lens := self.camera.requested_lens()) and lens != self.settings.get("lens"):
+                self.change(lens=lens)
+
             message = protocol.read_message(stream)
             if message is None:
                 return
@@ -269,6 +274,8 @@ class Receiver:
                         pictures = decoder.decode(frame.data)
                     except av.FFmpegError:
                         waiting_for_keyframe = True
+                if pictures:
+                    self.camera.show(pictures[-1])
                 self._send(sock, protocol.pack_ack(frame.number))
 
                 done = now_us()

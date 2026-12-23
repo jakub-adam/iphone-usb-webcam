@@ -20,6 +20,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -63,7 +64,7 @@ HMODULE g_module;
 
 class SharedMemory {
 public:
-    explicit SharedMemory(int camera) {
+    explicit SharedMemory(int camera) : camera_(camera) {
         // The camera service and the person at the PC may use it, nobody else.
         PSECURITY_DESCRIPTOR descriptor = nullptr;
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -74,7 +75,9 @@ public:
             mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, &access, PAGE_READWRITE, 0, DWORD(kSharedSize),
                                           (prefix + SHARED_NAME).c_str());
             if (!mapping_) continue;
-            newPicture_ = CreateEventW(&access, FALSE, FALSE, (prefix + EVENT_NAME + std::to_wstring(camera)).c_str());
+            // Both, because the PC app looks for them only once.
+            for (int i = 0; i < kCameras; i++)
+                events_[i] = CreateEventW(&access, FALSE, FALSE, (prefix + EVENT_NAME + std::to_wstring(i)).c_str());
             shared_ = static_cast<Shared*>(MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, kSharedSize));
             break;
         }
@@ -83,21 +86,23 @@ public:
     }
     ~SharedMemory() {
         if (shared_) UnmapViewOfFile(shared_);
-        if (newPicture_) CloseHandle(newPicture_);
+        for (HANDLE event : events_)
+            if (event) CloseHandle(event);
         if (mapping_) CloseHandle(mapping_);
     }
     SharedMemory(const SharedMemory&) = delete;
     SharedMemory& operator=(const SharedMemory&) = delete;
 
     Shared* get() const { return shared_; }
-    HANDLE newPicture() const { return newPicture_; }
+    HANDLE newPicture() const { return events_[camera_]; }
     const BYTE* picture(UINT32 slot) const {
         return reinterpret_cast<const BYTE*>(shared_) + kPicturesStart + SIZE_T(slot) * kMaxPictureSize;
     }
 
 private:
     HANDLE mapping_ = nullptr;
-    HANDLE newPicture_ = nullptr;
+    HANDLE events_[kCameras] = {};
+    int camera_;
     Shared* shared_ = nullptr;
 };
 
@@ -300,9 +305,9 @@ public:
         const auto events = queue();
         return events ? events->GetEvent(flags, event) : MF_E_SHUTDOWN;
     }
-    STDMETHODIMP QueueEvent(MediaEventType type, REFGUID extended, HRESULT status, const PROPVARIANT* value) override {
+    STDMETHODIMP QueueEvent(MediaEventType type, REFGUID extended, HRESULT status, const PROPVARIANT* data) override {
         const auto events = queue();
-        return events ? events->QueueEventParamVar(type, extended, status, value) : MF_E_SHUTDOWN;
+        return events ? events->QueueEventParamVar(type, extended, status, data) : MF_E_SHUTDOWN;
     }
 
     // IMFMediaStream
@@ -500,9 +505,9 @@ public:
         const auto events = queue();
         return events ? events->GetEvent(flags, event) : MF_E_SHUTDOWN;
     }
-    STDMETHODIMP QueueEvent(MediaEventType type, REFGUID extended, HRESULT status, const PROPVARIANT* value) override {
+    STDMETHODIMP QueueEvent(MediaEventType type, REFGUID extended, HRESULT status, const PROPVARIANT* data) override {
         const auto events = queue();
-        return events ? events->QueueEventParamVar(type, extended, status, value) : MF_E_SHUTDOWN;
+        return events ? events->QueueEventParamVar(type, extended, status, data) : MF_E_SHUTDOWN;
     }
 
     // IMFMediaSource
