@@ -3,13 +3,14 @@ import Foundation
 import VideoToolbox
 
 struct EncodedFrame {
-    /// H.264 in Annex B form. Keyframes carry the SPS and PPS that a decoder needs to start.
+    /// H.264 or HEVC in Annex B form. Keyframes carry the parameter sets that a decoder needs to start.
     let data: Data
+    let isHEVC: Bool
     let isKeyframe: Bool
     let capturedAt: Int64
 }
 
-/// Compresses pictures to H.264 on the phone's video chip.
+/// Compresses pictures to H.264, or to HEVC for 4K, on the phone's video chip.
 final class VideoEncoder {
     struct Failure: LocalizedError {
         let step: String
@@ -19,12 +20,15 @@ final class VideoEncoder {
 
     let width: Int32
     let height: Int32
+    private let isHEVC: Bool
     private let session: VTCompressionSession
 
     init(width: Int32, height: Int32, fps: Int, bitrate: Int) throws {
+        let isHEVC = VideoFormat.usesHEVC(width: width, height: height)
         var created: VTCompressionSession?
         let status = VTCompressionSessionCreate(
-            allocator: nil, width: width, height: height, codecType: kCMVideoCodecType_H264,
+            allocator: nil, width: width, height: height,
+            codecType: isHEVC ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
             encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &created
         )
@@ -32,11 +36,15 @@ final class VideoEncoder {
         session = created
         self.width = width
         self.height = height
+        self.isHEVC = isHEVC
 
         // Without these there would be extra delay or no way to start decoding.
         try set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         try set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
-        try set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
+        try set(
+            kVTCompressionPropertyKey_ProfileLevel,
+            isHEVC ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
+        )
         try set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
         try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, fps as CFNumber)
         try set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 1 as CFNumber)
@@ -67,11 +75,11 @@ final class VideoEncoder {
         let status = VTCompressionSessionEncodeFrame(
             session, imageBuffer: picture, presentationTimeStamp: time, duration: .invalid,
             frameProperties: nil, infoFlagsOut: nil
-        ) { status, _, sample in
+        ) { [isHEVC] status, _, sample in
             guard status == noErr, let sample else {
                 return completion(.failure(Failure(step: "compress", code: status)))
             }
-            guard let frame = Self.annexB(sample, capturedAt: capturedAt) else {
+            guard let frame = Self.annexB(sample, isHEVC: isHEVC, capturedAt: capturedAt) else {
                 return completion(.failure(Failure(step: "read result", code: 0)))
             }
             completion(.success(frame))
@@ -85,8 +93,8 @@ final class VideoEncoder {
     }
 
     /// The encoder puts a 4-byte length before each part. Decoders on the PC want a start
-    /// code there instead, and the SPS and PPS in the stream.
-    private static func annexB(_ sample: CMSampleBuffer, capturedAt: Int64) -> EncodedFrame? {
+    /// code there instead, and the parameter sets in the stream.
+    private static func annexB(_ sample: CMSampleBuffer, isHEVC: Bool, capturedAt: Int64) -> EncodedFrame? {
         guard let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
         let startCode: [UInt8] = [0, 0, 0, 1]
         let length = CMBlockBufferGetDataLength(block)
@@ -96,18 +104,14 @@ final class VideoEncoder {
 
         var data = Data(capacity: length + 256)
         if isKeyframe, let format = CMSampleBufferGetFormatDescription(sample) {
+            let parameterSet = isHEVC
+                ? CMVideoFormatDescriptionGetHEVCParameterSetAtIndex : CMVideoFormatDescriptionGetH264ParameterSetAtIndex
             var count = 0
-            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-                format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil,
-                parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil
-            )
+            _ = parameterSet(format, 0, nil, nil, &count, nil)
             for index in 0..<count {
                 var pointer: UnsafePointer<UInt8>?
                 var size = 0
-                let status = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-                    format, parameterSetIndex: index, parameterSetPointerOut: &pointer, parameterSetSizeOut: &size,
-                    parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil
-                )
+                let status = parameterSet(format, index, &pointer, &size, nil, nil)
                 guard status == noErr, let pointer else { return nil }
                 data.append(contentsOf: startCode)
                 data.append(pointer, count: size)
@@ -129,6 +133,6 @@ final class VideoEncoder {
             }
             return offset == buffer.count
         }
-        return isValid ? EncodedFrame(data: data, isKeyframe: isKeyframe, capturedAt: capturedAt) : nil
+        return isValid ? EncodedFrame(data: data, isHEVC: isHEVC, isKeyframe: isKeyframe, capturedAt: capturedAt) : nil
     }
 }

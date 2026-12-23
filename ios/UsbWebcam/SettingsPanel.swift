@@ -12,10 +12,12 @@ struct SettingsPanel: View {
                     Text("Ultra wide").tag(CameraSettings.Lens.ultrawide)
                 }
                 Picker("Resolution", selection: setting(\.resolution)) {
-                    Text("1080p").tag(CameraSettings.Resolution.p1080)
                     Text("720p").tag(CameraSettings.Resolution.p720)
+                    Text("1080p").tag(CameraSettings.Resolution.p1080)
+                    Text("4K").tag(CameraSettings.Resolution.p2160)
                 }
                 Toggle("Stabilise", isOn: setting(\.stabilise))
+                Toggle("Portrait", isOn: setting(\.portrait))
                 Toggle("Flip", isOn: setting(\.flip))
                 Toggle("Mirror", isOn: setting(\.mirror))
 
@@ -30,6 +32,13 @@ struct SettingsPanel: View {
                     }
                     Slider(value: setting(\.brightness), in: CameraSettings.brightnessRange, step: 0.1) { Text("Brightness") }
                 }
+
+                Button("Auto focus") { webcam.source.focus(on: nil) }
+                    .buttonStyle(.bordered)
+                    .tint(.cobaltLight)
+                Text("Tap the picture to focus on something.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             .pickerStyle(.segmented)
             .tint(.cobalt)

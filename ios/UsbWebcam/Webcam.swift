@@ -24,7 +24,11 @@ final class Webcam: ObservableObject {
     private static let maxWaitingFrames = 6
 
     /// An encoder that gives nothing back for this many microseconds is replaced.
+    #if targetEnvironment(simulator)
+    private static let encoderPatience: Int64 = 30_000_000 // It has no video chip and needs long to start.
+    #else
     private static let encoderPatience: Int64 = 2_000_000
+    #endif
 
     /// Camera, encoder results and USB all meet on this queue.
     private let queue = DispatchQueue(label: "video", qos: .userInteractive)
@@ -62,6 +66,17 @@ final class Webcam: ObservableObject {
                 guard let self else { return }
                 // Also answers a change that made no sense, so the PC shows what is really set.
                 self.use(self.settings.merged(with: changes) ?? self.settings)
+            }
+        }
+        server.onFocus = { [weak self] message in
+            let place = (try? JSONSerialization.jsonObject(with: message)) as? [String: Double] ?? [:]
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let x = place["x"], let y = place["y"], (0...1).contains(x), (0...1).contains(y) {
+                    self.source.focus(on: self.settings.sensorPoint(for: CGPoint(x: x, y: y)))
+                } else {
+                    self.source.focus(on: nil)
+                }
             }
         }
         source.apply(settings)
@@ -141,7 +156,8 @@ final class Webcam: ObservableObject {
         lastEncoderResult = now
         do {
             encoder = try VideoEncoder(
-                width: width, height: height, fps: VideoFormat.fps, bitrate: VideoFormat.bitrate(height: height)
+                width: width, height: height, fps: VideoFormat.fps,
+                bitrate: VideoFormat.bitrate(width: width, height: height)
             )
         } catch {
             encoder = nil

@@ -7,16 +7,22 @@ struct WebcamView: View {
     @State private var showsSettings = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            StatusBar(webcam: webcam, showsSettings: $showsSettings)
-            HStack(spacing: 10) {
-                picture
-                if showsSettings {
-                    SettingsPanel(webcam: webcam).frame(width: 270)
+        GeometryReader { space in
+            let isTall = space.size.height > space.size.width
+            let layout = isTall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            VStack(spacing: 10) {
+                StatusBar(webcam: webcam, showsSettings: $showsSettings)
+                layout {
+                    picture
+                    if showsSettings {
+                        SettingsPanel(webcam: webcam)
+                            .frame(width: isTall ? nil : 270, height: isTall ? space.size.height * 0.4 : nil)
+                    }
                 }
             }
+            .padding(.vertical, 8)
+            .padding(.horizontal, isTall ? 12 : 0)
         }
-        .padding(.vertical, 8)
         .background(Color.black.ignoresSafeArea())
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
@@ -31,7 +37,9 @@ struct WebcamView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.09))
             if let session = webcam.source.previewSession {
-                CameraPreview(session: session, settings: webcam.settings, cameraChanges: webcam.cameraChanges)
+                CameraPreview(session: session, settings: webcam.settings, cameraChanges: webcam.cameraChanges) {
+                    webcam.source.focus(on: $0)
+                }
             }
             if let problem = webcam.status.problem {
                 Notice(text: problem, symbol: "exclamationmark.triangle.fill")
@@ -48,38 +56,68 @@ private struct StatusBar: View {
     @Binding var showsSettings: Bool
 
     var body: some View {
-        HStack(spacing: 20) {
-            Label(
-                webcam.status.isConnected ? "Connected to PC" : "Waiting for PC",
-                systemImage: webcam.status.isConnected ? "cable.connector" : "cable.connector.slash"
-            )
-            .fontWeight(.semibold)
-            .foregroundStyle(webcam.status.isConnected ? .white : .cobaltLight)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(webcam.status.isConnected ? Color.cobalt : Color.cobalt.opacity(0.3), in: Capsule())
-
-            if webcam.status.isConnected {
-                Text("\(webcam.status.fps) fps")
-                Text("\(webcam.status.megabits, specifier: "%.0f") Mbps")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) {
+                connection
+                rates
+                Spacer(minLength: 0)
+                phone
+                settingsButton
             }
-            Spacer(minLength: 0)
-            Label(webcam.heat.title, systemImage: "thermometer.medium")
-            if let battery = webcam.battery {
-                Label("\(battery)%", systemImage: webcam.isCharging ? "battery.100percent.bolt" : "battery.75percent")
+            // Not enough room when the phone is upright.
+            VStack(spacing: 6) {
+                HStack {
+                    connection
+                    Spacer(minLength: 0)
+                    settingsButton
+                }
+                HStack(spacing: 16) {
+                    rates
+                    Spacer(minLength: 0)
+                    phone
+                }
             }
-            Button { showsSettings.toggle() } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.title3)
-                    .frame(width: 44, height: 44)
-                    .background(showsSettings ? Color.cobalt : Color(white: 0.16), in: Circle())
-            }
-            .accessibilityLabel(showsSettings ? "Hide settings" : "Show settings")
         }
         .font(.subheadline)
         .monospacedDigit()
         .lineLimit(1)
         .foregroundStyle(.white)
+    }
+
+    private var connection: some View {
+        Label(
+            webcam.status.isConnected ? "Connected to PC" : "Waiting for PC",
+            systemImage: webcam.status.isConnected ? "cable.connector" : "cable.connector.slash"
+        )
+        .fontWeight(.semibold)
+        .foregroundStyle(webcam.status.isConnected ? .white : .cobaltLight)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(webcam.status.isConnected ? Color.cobalt : Color.cobalt.opacity(0.3), in: Capsule())
+    }
+
+    @ViewBuilder private var rates: some View {
+        if webcam.status.isConnected {
+            Text("\(webcam.status.fps) fps")
+            Text("\(webcam.status.megabits, specifier: "%.0f") Mbps")
+        }
+    }
+
+    @ViewBuilder private var phone: some View {
+        Label(webcam.heat.title, systemImage: "thermometer.medium")
+        if let battery = webcam.battery {
+            Label("\(battery)%", systemImage: webcam.isCharging ? "battery.100percent.bolt" : "battery.75percent")
+        }
+    }
+
+    private var settingsButton: some View {
+        Button { showsSettings.toggle() } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .background(showsSettings ? Color.cobalt : Color(white: 0.16), in: Circle())
+        }
+        .accessibilityLabel(showsSettings ? "Hide settings" : "Show settings")
     }
 }
 
@@ -103,10 +141,37 @@ private struct CameraPreview: UIViewRepresentable {
     let settings: CameraSettings
     /// Only here so that the view updates once the camera has changed over.
     let cameraChanges: Int
+    /// Gets the tapped point on the camera's sensor.
+    let onTap: (CGPoint) -> Void
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        var onTap: ((CGPoint) -> Void)?
+        private let ring = UIView(frame: CGRect(x: 0, y: 0, width: 72, height: 72))
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            ring.layer.borderColor = UIColor(Color.cobaltLight).cgColor
+            ring.layer.borderWidth = 2
+            ring.layer.cornerRadius = 36
+            ring.alpha = 0
+            addSubview(ring)
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        @objc private func tapped(_ tap: UITapGestureRecognizer) {
+            let place = tap.location(in: self)
+            let point = previewLayer.captureDevicePointConverted(fromLayerPoint: place)
+            guard (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+            onTap?(point)
+            ring.layer.removeAllAnimations()
+            ring.center = place
+            ring.alpha = 1
+            UIView.animate(withDuration: 0.4, delay: 0.7) { self.ring.alpha = 0 }
+        }
     }
 
     func makeUIView(context: Context) -> PreviewView {
@@ -118,6 +183,7 @@ private struct CameraPreview: UIViewRepresentable {
 
     /// Shows what the PC gets, so it's upside down here if it is upside down there.
     func updateUIView(_ view: PreviewView, context: Context) {
+        view.onTap = onTap
         view.previewLayer.connection?.show(settings)
     }
 }

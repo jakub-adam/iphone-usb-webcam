@@ -9,6 +9,8 @@ final class StreamServer {
     var onProblem: ((String?) -> Void)?
     /// The PC wants to change these settings (JSON).
     var onChange: ((Data) -> Void)?
+    /// The PC wants to focus on a point of the picture (JSON with x and y), or automatically (empty JSON).
+    var onFocus: ((Data) -> Void)?
 
     private(set) var isConnected = false
     /// Frames that were sent but that the PC hasn't finished with yet.
@@ -151,6 +153,8 @@ final class StreamServer {
             if number < nextNumber { finishedNumbers = max(finishedNumbers, number + 1) }
         case .change:
             onChange?(payload)
+        case .focus:
+            onFocus?(payload)
         default:
             break // A newer PC app may send messages this version doesn't know.
         }

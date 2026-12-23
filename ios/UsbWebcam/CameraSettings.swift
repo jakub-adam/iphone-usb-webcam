@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Everything the user can change. The phone keeps it, so it survives a restart of either app.
@@ -8,11 +9,19 @@ struct CameraSettings: Codable, Equatable {
     }
 
     enum Resolution: String, Codable {
-        case p1080 = "1080p"
         case p720 = "720p"
+        case p1080 = "1080p"
+        case p2160 = "4k"
 
-        var width: Int32 { self == .p1080 ? 1920 : 1280 }
-        var height: Int32 { self == .p1080 ? 1080 : 720 }
+        var width: Int32 {
+            switch self {
+            case .p720: 1280
+            case .p1080: 1920
+            case .p2160: 3840
+            }
+        }
+
+        var height: Int32 { width * 9 / 16 }
     }
 
     static let brightnessRange = -3.0...3.0
@@ -20,11 +29,29 @@ struct CameraSettings: Codable, Equatable {
     var lens = Lens.wide
     var resolution = Resolution.p1080
     var stabilise = false
+    /// Upright video, for a phone that stands on its short side.
+    var portrait = false
     /// Turned by 180 degrees, for a phone that hangs the other way round.
     var flip = false
     var mirror = false
     /// Added to the automatic exposure. Each 1.0 doubles the light.
     var brightness = 0.0
+
+    /// How far the camera's picture is turned clockwise.
+    var angle: CGFloat { (portrait ? 90 : 0) + (flip ? 180 : 0) }
+
+    /// Where a point of the finished picture is on the camera's sensor. Both count from the
+    /// top left corner (0, 0) to the bottom right corner (1, 1).
+    func sensorPoint(for point: CGPoint) -> CGPoint {
+        let x = mirror ? 1 - point.x : point.x
+        let y = point.y
+        switch angle {
+        case 90: return CGPoint(x: y, y: 1 - x)
+        case 180: return CGPoint(x: 1 - x, y: 1 - y)
+        case 270: return CGPoint(x: 1 - y, y: x)
+        default: return CGPoint(x: x, y: y)
+        }
+    }
 
     /// These settings with some of them replaced. Nil if a value makes no sense.
     func merged(with changes: Data) -> CameraSettings? {

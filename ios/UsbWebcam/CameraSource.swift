@@ -20,6 +20,8 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
     // These belong to the session queue.
     private var input: AVCaptureDeviceInput?
     private var settings = CameraSettings()
+    /// On the sensor. Nil means automatic.
+    private var focusPoint: CGPoint?
     /// What the camera is set to right now. Nil until it has been set up.
     private var applied: CameraSettings?
     private var shouldRun = false
@@ -59,6 +61,15 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
         }
     }
 
+    func focus(on point: CGPoint?) {
+        sessionQueue.async {
+            self.focusPoint = point
+            guard let device = self.input?.device, (try? device.lockForConfiguration()) != nil else { return }
+            self.setFocus(of: device)
+            device.unlockForConfiguration()
+        }
+    }
+
     func stop() {
         sessionQueue.async {
             self.shouldRun = false
@@ -94,7 +105,7 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
             throw Failure(errorDescription: "This iPhone doesn't have that camera.")
         }
         guard let format = Self.bestFormat(of: device, for: settings.resolution) else {
-            throw Failure(errorDescription: "This camera can't do \(settings.resolution.rawValue) at 60 fps.")
+            throw Failure(errorDescription: "This camera can't do \(settings.resolution.rawValue) at 60 fps. Pick another resolution.")
         }
 
         session.beginConfiguration()
@@ -111,6 +122,7 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
             }
             session.addInput(newInput)
             input = newInput
+            focusPoint = nil // It belonged to the other camera.
         }
         if session.outputs.isEmpty {
             guard session.canAddOutput(output) else { throw Failure(errorDescription: "The camera is busy.") }
@@ -136,12 +148,34 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
         if format.isVideoHDRSupported { device.isVideoHDREnabled = false }
         if format.supportedColorSpaces.contains(.sRGB) { device.activeColorSpace = .sRGB }
 
+        setFocus(of: device)
+
         // A new camera means a new connection, so these are always set again.
         guard let connection = output.connection(with: .video) else { return }
         connection.show(settings)
         if connection.isVideoStabilizationSupported {
             connection.preferredVideoStabilizationMode = settings.stabilise ? Self.stabilisation(for: format) : .off
         }
+    }
+
+    /// Keeps focusing and measuring the light at the chosen point. The device has to be locked.
+    private func setFocus(of device: AVCaptureDevice) {
+        let point = focusPoint ?? CGPoint(x: 0.5, y: 0.5)
+        let isAutomatic = focusPoint == nil
+        // The ultra wide camera of some iPhones has a fixed focus and only gets the light part.
+        if device.isFocusPointOfInterestSupported {
+            // Otherwise a face elsewhere in the picture would win over the chosen point.
+            device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = isAutomatic
+            if !isAutomatic { device.isFaceDrivenAutoFocusEnabled = false }
+            device.focusPointOfInterest = point
+        }
+        if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+        if device.isExposurePointOfInterestSupported {
+            device.automaticallyAdjustsFaceDrivenAutoExposureEnabled = isAutomatic
+            if !isAutomatic { device.isFaceDrivenAutoExposureEnabled = false }
+            device.exposurePointOfInterest = point
+        }
+        if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
     }
 
     private func setBrightness() throws {
@@ -222,8 +256,7 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
 extension AVCaptureConnection {
     /// Turns and mirrors the picture. Used for the video and for the preview, so both look the same.
     func show(_ settings: CameraSettings) {
-        let angle: CGFloat = settings.flip ? 180 : 0
-        if isVideoRotationAngleSupported(angle) { videoRotationAngle = angle }
+        if isVideoRotationAngleSupported(settings.angle) { videoRotationAngle = settings.angle }
         if isVideoMirroringSupported {
             automaticallyAdjustsVideoMirroring = false
             isVideoMirrored = settings.mirror

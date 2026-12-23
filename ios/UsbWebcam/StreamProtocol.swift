@@ -15,7 +15,7 @@ enum StreamProtocol {
 
     enum Kind: UInt8 {
         case hello = 1, video = 2, pong = 3, status = 4, settings = 5
-        case ping = 16, ack = 17, change = 18
+        case ping = 16, ack = 17, change = 18, focus = 19
     }
 
     static func message(_ kind: Kind, _ payload: Data) -> Data {
@@ -32,7 +32,7 @@ enum StreamProtocol {
         data.append(littleEndian: UInt32(videoHeaderSize + frame.data.count))
         data.append(contentsOf: [Kind.video.rawValue, 0, 0, 0])
         data.append(littleEndian: number)
-        data.append(contentsOf: [frame.isKeyframe ? 1 : 0, 0, 0, 0])
+        data.append(contentsOf: [frame.isKeyframe ? 1 : 0, frame.isHEVC ? 1 : 0, 0, 0])
         data.append(littleEndian: frame.capturedAt)
         data.append(littleEndian: sentAt)
         data.append(frame.data)

@@ -18,15 +18,21 @@ final class TestPatternSource: PictureSource {
         self.queue = queue
     }
 
-    /// Only the resolution matters here.
+    /// Only the size matters here.
     func apply(_ settings: CameraSettings) {
-        queue.async { self.makePool(settings.resolution) }
+        let long = settings.resolution.width
+        let short = settings.resolution.height
+        queue.async {
+            self.makePool(width: settings.portrait ? short : long, height: settings.portrait ? long : short)
+        }
     }
 
-    private func makePool(_ resolution: CameraSettings.Resolution) {
+    func focus(on point: CGPoint?) {}
+
+    private func makePool(width: Int32, height: Int32) {
         let attributes: [CFString: Any] = [
-            kCVPixelBufferWidthKey: Int(resolution.width),
-            kCVPixelBufferHeightKey: Int(resolution.height),
+            kCVPixelBufferWidthKey: Int(width),
+            kCVPixelBufferHeightKey: Int(height),
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
         ]
