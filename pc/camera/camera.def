@@ -1,0 +1,6 @@
+LIBRARY iphone_webcam
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    AddCameras
+    RemoveCameras

@@ -23,3 +23,10 @@ __pycache__/
 # Local tools
 .claude/
 .vscode/
+
+# Built on GitHub
+pc/camera/*.dll
+pc/camera/*.exe
+pc/camera/*.obj
+pc/camera/*.lib
+pc/camera/*.exp

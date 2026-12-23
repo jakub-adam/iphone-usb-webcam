@@ -90,3 +90,27 @@ jobs:
           python-version: "3.14"
       - run: pip install -r pc/requirements.txt
       - run: python -m unittest discover -s pc/tests -v
+
+  camera:
+    name: Windows camera
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: cmd
+        working-directory: pc/camera
+        run: |
+          for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++20 /permissive- /W4 /WX /O2 /EHsc /MT /utf-8 /DUNICODE /LD camera.cpp /Fe:iphone_webcam.dll /link /DEF:camera.def mfplat.lib mf.lib mfuuid.lib mfsensorgroup.lib ole32.lib advapi32.lib || exit /b 1
+          cl /nologo /std:c++20 /permissive- /W4 /O2 /EHsc /MT /utf-8 /DUNICODE test.cpp /Fe:camera_test.exe /link mfplat.lib mf.lib mfuuid.lib ole32.lib || exit /b 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-camera
+          path: |
+            pc/camera/iphone_webcam.dll
+            pc/camera/camera_test.exe
+          if-no-files-found: error
+      - name: Test
+        working-directory: pc/camera
+        run: ./camera_test.exe iphone_webcam.dll
