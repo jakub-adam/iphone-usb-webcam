@@ -28,7 +28,7 @@ final class TestPatternSource: PictureSource {
         queue.async {
             guard self.timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(flags: .strict, queue: self.queue)
-            timer.schedule(deadline: .now(), repeating: 1.0 / Double(VideoFormat.fps), leeway: .zero)
+            timer.schedule(deadline: .now(), repeating: 1.0 / Double(VideoFormat.fps), leeway: .nanoseconds(0))
             timer.setEventHandler { [weak self] in self?.sendPicture() }
             self.timer = timer
             timer.resume()

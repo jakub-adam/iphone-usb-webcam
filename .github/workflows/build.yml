@@ -40,6 +40,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - name: Build for the simulator
+        run: |
+          xcodebuild build \
+            -project ios/UsbWebcam.xcodeproj -target UsbWebcam \
+            -configuration Debug -sdk iphonesimulator \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build"
       - name: Start the simulator
         run: |
           UDID=$(xcrun simctl list devices available --json | python3 -c '
@@ -49,12 +55,6 @@ jobs:
           print(phones[-1])')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
-      - name: Build for the simulator
-        run: |
-          xcodebuild build \
-            -project ios/UsbWebcam.xcodeproj -target UsbWebcam \
-            -configuration Debug -sdk iphonesimulator \
-            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build"
       - name: Send video from the app to the PC code
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
