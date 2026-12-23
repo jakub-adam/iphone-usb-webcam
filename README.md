@@ -2,7 +2,7 @@
 
 Turns an iPhone 14 into a 1080p 60 fps webcam for OBS on Windows, over the Lightning cable. It needs no Mac, no Wi-Fi and no paid Apple Developer account.
 
-**Status:** step 1 of 5, the cable test. The iPhone app sends numbers through USB and a PC script prints them. There is no video yet. See [PLAN.md](PLAN.md) for the steps and the targets.
+**Status:** step 1 of 5, the cable test, works on a real iPhone 14. The iPhone app sends numbers through USB and a PC script prints them. There is no video yet. See [PLAN.md](PLAN.md) for the steps and the targets.
 
 ## How it works
 
@@ -18,12 +18,13 @@ The iPhone app opens a TCP port that only the phone itself can reach. Apple's US
 
 You need Windows 11, an iPhone with iOS 17 or newer, a free Apple ID and Python 3.10 or newer.
 
-1. Install [iTunes from the Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) and [AltServer](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows). Follow the AltServer guide until AltStore is on the phone and Developer Mode is on.
+1. Install iTunes from the [Microsoft Store](https://www.microsoft.com/p/itunes/9pb2mz1zmb1s) and [iloader](https://github.com/nab138/iloader/releases).
 2. Open the newest green run under **Actions**, download `UsbWebcam-ipa` and unzip it.
-3. Copy `UsbWebcam.ipa` to iCloud Drive.
-4. On the iPhone, open AltStore, go to **My Apps**, tap **+** and pick `UsbWebcam.ipa`.
+3. Open iTunes, plug in the iPhone, unlock it and tap **Trust**.
+4. In iloader, sign in with your Apple ID and import `UsbWebcam.ipa`. If the sign-in fails, click **Reset Anisette State** and try once more.
+5. On the iPhone, trust your Apple ID in **Settings > General > VPN & Device Management**, then turn on **Settings > Privacy & Security > Developer Mode**.
 
-A free Apple ID signs apps for 7 days. AltStore renews them while AltServer is running on the PC, or when you tap **Refresh All**.
+A free Apple ID signs apps for 7 days. After that, import the IPA in iloader again.
 
 ## Cable test
 

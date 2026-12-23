@@ -6,7 +6,7 @@ Each step has to work on the real phone before the next one starts.
 
 | Step | What gets built | It works when | Status |
 |---|---|---|---|
-| 1. Cable test | A tiny iPhone app sends numbers over USB, a PC script prints them | The numbers count up on the PC with none missing | Built, waiting for the test on the phone |
+| 1. Cable test | A tiny iPhone app sends numbers over USB, a PC script prints them | The numbers count up on the PC with none missing | Done on 2026-12-23: 600 numbers over the cable, 0 missing (iPhone 14, iOS 26.6.1) |
 | 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Not started |
 | 3. OBS | The picture gets into OBS, in the normal and the vertical scene | Both scenes show it at once | Not started |
 | 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Not started |
@@ -26,7 +26,7 @@ iPhone camera -> hardware H.264 encoder -> TCP port on the phone
 ## Decisions
 
 - **Look:** dark screens with cobalt blue as the accent colour.
-- **Build:** GitHub Actions makes an unsigned IPA, because there is no Mac. AltStore signs it with a free Apple ID.
+- **Build:** GitHub Actions makes an unsigned IPA, because there is no Mac. iloader signs and installs it with a free Apple ID. AltServer 1.8.7 failed with "Invalid anisette data".
 - **USB:** a small client written for this project (`pc/usbmux.py`), so nothing extra has to be installed.
 - **Getting into OBS:** a Windows 11 virtual camera is tried first, then an OBS Media Source, then a small OBS plugin. Step 3 measures them and picks the one with the lowest stable delay.
 
