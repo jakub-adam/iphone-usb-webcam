@@ -52,7 +52,7 @@ def fit(path: str) -> QImage:
 
 def to_nv12(image: QImage) -> bytes:
     pixels = np.frombuffer(image.constBits(), np.uint8).reshape(HEIGHT, image.bytesPerLine() // 4, 4)[:, :WIDTH]
-    frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(pixels), format="bgr0")
+    frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(pixels), format="bgra")
     frame = frame.reformat(format="nv12", dst_colorspace="ITU709", dst_color_range="MPEG")
     return frame.to_ndarray().tobytes()
 
