@@ -78,18 +78,22 @@ class Stats:
 
 
 class Decoder:
-    """H.264 to NV12, on the graphics card if possible."""
+    """H.264 or HEVC to NV12, on the graphics card if possible."""
 
-    def __init__(self, use_gpu: bool = True):
+    # NVIDIA's own way in needs far less processor time, but Direct3D works on every card.
+    GPU_WAYS = ("cuda", "d3d11va")
+
+    def __init__(self, use_gpu: bool = True, codec: str = "h264"):
         self._codec = None
-        if use_gpu:
+        for way in self.GPU_WAYS if use_gpu else ():
             try:
-                accel = HWAccel(device_type="d3d11va", allow_software_fallback=True)
-                self._codec = av.CodecContext.create("h264", "r", hwaccel=accel)
+                accel = HWAccel(device_type=way, allow_software_fallback=True)
+                self._codec = av.CodecContext.create(codec, "r", hwaccel=accel)
+                break
             except (av.FFmpegError, RuntimeError, ValueError, NotImplementedError):
-                self._codec = None
+                continue
         if self._codec is None:
-            self._codec = av.CodecContext.create("h264", "r")
+            self._codec = av.CodecContext.create(codec, "r")
             self._codec.thread_type = "SLICE"
         # Give each picture out at once instead of waiting for later frames.
         self._codec.flags |= av.codec.context.Flags.low_delay
@@ -143,10 +147,17 @@ class Receiver:
 
     def change(self, **settings):
         """Asks the phone to change settings. Its answer ends up in `settings`."""
+        self._ask(protocol.CHANGE, settings)
+
+    def focus(self, x: float | None = None, y: float | None = None):
+        """Focuses on a point of the picture, counted from the top left. Without one: automatic."""
+        self._ask(protocol.FOCUS, {} if x is None else {"x": x, "y": y})
+
+    def _ask(self, kind: int, message: dict):
         sock = self._sock
         if sock and self.is_connected:
             try:
-                self._send(sock, protocol.pack_json(protocol.CHANGE, settings))
+                self._send(sock, protocol.pack_json(kind, message))
             except OSError:
                 pass  # The receiver thread notices the lost connection by itself.
 
@@ -161,7 +172,7 @@ class Receiver:
 
     def _run(self):
         # Made before the phone connects, because the graphics card needs a moment to start.
-        decoder = Decoder(self.use_gpu)
+        self._decoders = {"h264": Decoder(self.use_gpu)}
         while not self._stop.is_set():
             try:
                 sock = usbmux.connect(protocol.APP_PORT)
@@ -172,7 +183,7 @@ class Receiver:
             self._sock = sock
             try:
                 with sock:
-                    self._receive(sock, decoder)
+                    self._receive(sock)
                 self.message = "The connection ended. Trying again."
             except (OSError, protocol.ProtocolError, ValueError) as error:
                 self.message = f"The connection broke ({error}). Trying again."
@@ -185,12 +196,14 @@ class Receiver:
                     self._stats = Stats()
             self._stop.wait(0.5)
 
-    def _receive(self, sock: socket.socket, decoder: Decoder):
+    def _receive(self, sock: socket.socket):
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(SILENCE_LIMIT)
         stream = sock.makefile("rb", buffering=1 << 18)
 
-        decoder.restart()
+        for decoder in self._decoders.values():
+            decoder.restart()
+        codec = "h264"
         clock = PhoneClock()
         recent = collections.deque()  # (time, bytes, delay, encode time)
         phone: dict = {}
@@ -231,7 +244,7 @@ class Receiver:
                 if not received:
                     # No video yet, but the window can already show what the phone reports.
                     with self._lock:
-                        self._stats = Stats(decoder=decoder.name, phone=phone)
+                        self._stats = Stats(decoder=self._decoders[codec].name, phone=phone)
 
             elif kind == protocol.VIDEO:
                 frame = protocol.unpack_video(payload)
@@ -239,6 +252,14 @@ class Receiver:
                     lost += frame.number - expected
                     waiting_for_keyframe = True
                 expected = frame.number + 1
+                if frame.codec != codec:
+                    codec = frame.codec
+                    waiting_for_keyframe = True
+                    if codec in self._decoders:
+                        self._decoders[codec].restart()
+                    else:
+                        self._decoders[codec] = Decoder(self.use_gpu, codec)
+                decoder = self._decoders[codec]
                 received += 1
                 waiting_for_keyframe = waiting_for_keyframe and not frame.is_keyframe
 

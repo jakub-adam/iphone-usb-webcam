@@ -2,13 +2,13 @@
 
 Turns an iPhone 14 into a 1080p 60 fps webcam for OBS on Windows, over the Lightning cable. It needs no Mac, no Wi-Fi and no paid Apple Developer account.
 
-**Status:** step 2 of 5. The iPhone sends live H.264 video through USB and a window on the PC shows it. It isn't in OBS yet. See [PLAN.md](PLAN.md) for the steps and the targets.
+**Status:** the iPhone sends live video through USB, and a window on the PC shows it and controls the camera. It isn't in OBS yet. See [PLAN.md](PLAN.md) for the steps and the targets.
 
 ## How it works
 
 The iPhone app opens a TCP port that only the phone itself can reach. Apple's USB service, which comes with iTunes, lets the PC connect to that port through the cable.
 
-The phone's video chip compresses the picture and the PC's graphics card decodes it. The PC confirms every frame. If it falls behind, the phone skips new frames instead of letting the delay grow. Every frame carries the time it was captured, so the PC app can show the delay.
+The phone's video chip compresses the picture and the PC's graphics card decodes it. The PC confirms every frame. If it falls behind, the phone skips new frames instead of letting the delay grow. Every frame carries the time it was captured, so the PC app can show the delay. Video is H.264 up to 1080p and HEVC in 4K.
 
 | Folder | What's inside |
 |---|---|
@@ -26,7 +26,7 @@ You need Windows 11, an iPhone with iOS 17 or newer, a free Apple ID and Python 
 4. In iloader, sign in with your Apple ID and import `UsbWebcam.ipa`. If the sign-in fails, click **Reset Anisette State** and try once more.
 5. On the iPhone, trust your Apple ID in **Settings > General > VPN & Device Management**, then turn on **Settings > Privacy & Security > Developer Mode**.
 
-A free Apple ID signs apps for 7 days. After that, import the IPA in iloader again.
+A free Apple ID signs apps for 7 days. After that, import the IPA in iloader again. The settings stay.
 
 6. Install the PC app. It goes into `iPhoneWebcam` in your user folder and gets a desktop icon:
 
@@ -40,6 +40,8 @@ A free Apple ID signs apps for 7 days. After that, import the IPA in iloader aga
 2. Plug in the iPhone, unlock it, open **USB Webcam** and allow the camera.
 3. Open **iPhone Webcam** from the PC's desktop.
 
+Both apps have the same controls: main or ultra wide camera, 720p, 1080p or 4K at 60 fps, stabilise, portrait, flip, mirror and brightness. Click the picture on the PC or tap it on the iPhone to focus there. The phone remembers everything except the focus point.
+
 The delay in the window runs from the camera's timestamp until the picture is handed to the window. It leaves out the time the monitor needs to show it.
 
 ## Tests
@@ -48,4 +50,4 @@ The delay in the window runs from the camera's timestamp until the picture is ha
 py -m unittest discover -s pc/tests -v
 ```
 
-They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that the PC code can decode what it sends.
+They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that it connects to the PC code, obeys its settings and remembers them.

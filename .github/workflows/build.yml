@@ -59,7 +59,7 @@ jobs:
           print(phones[-1])')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
-      - name: Send video from the app to the PC code
+      - name: Connect the PC code to the app and change its settings
         run: |
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/UsbWebcam.app
@@ -77,7 +77,6 @@ jobs:
           path: |
             screen.png
             video.png
-            video-720p.png
           if-no-files-found: warn
 
   pc:

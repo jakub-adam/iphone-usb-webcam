@@ -22,9 +22,11 @@ SETTINGS = 5  # what the camera is set to, sent on connect and after every chang
 PING = 16
 ACK = 17
 CHANGE = 18  # the settings to change, with the same names as in SETTINGS
+FOCUS = 19  # a point of the picture as x and y from 0 to 1, or nothing for automatic
 
 HEADER = struct.Struct("<IB3x")
-VIDEO_HEADER = struct.Struct("<IB3xqq")  # number, keyframe, capture time, send time
+VIDEO_HEADER = struct.Struct("<IBB2xqq")  # number, keyframe, codec, capture time, send time
+CODECS = ("h264", "hevc")
 PONG_BODY = struct.Struct("<qq")  # PC time from the ping, phone time
 PING_BODY = struct.Struct("<q")  # PC time
 ACK_BODY = struct.Struct("<I")  # frame number
@@ -42,7 +44,8 @@ class VideoFrame:
     is_keyframe: bool
     captured_at: int  # phone clock
     sent_at: int  # phone clock
-    data: bytes  # H.264, Annex B
+    data: bytes  # Annex B
+    codec: str = "h264"
 
 
 def pack(kind: int, payload: bytes) -> bytes:
@@ -58,7 +61,8 @@ def pack_ack(number: int) -> bytes:
 
 
 def pack_video(frame: VideoFrame) -> bytes:
-    head = VIDEO_HEADER.pack(frame.number, frame.is_keyframe, frame.captured_at, frame.sent_at)
+    codec = CODECS.index(frame.codec)
+    head = VIDEO_HEADER.pack(frame.number, frame.is_keyframe, codec, frame.captured_at, frame.sent_at)
     return pack(VIDEO, head + frame.data)
 
 
@@ -67,8 +71,10 @@ def pack_json(kind: int, message: dict) -> bytes:
 
 
 def unpack_video(payload: bytes) -> VideoFrame:
-    number, is_keyframe, captured_at, sent_at = VIDEO_HEADER.unpack_from(payload)
-    return VideoFrame(number, bool(is_keyframe), captured_at, sent_at, payload[VIDEO_HEADER.size :])
+    number, is_keyframe, codec, captured_at, sent_at = VIDEO_HEADER.unpack_from(payload)
+    if codec >= len(CODECS):
+        raise ProtocolError("The iPhone app sends a kind of video this PC app doesn't know.")
+    return VideoFrame(number, bool(is_keyframe), captured_at, sent_at, payload[VIDEO_HEADER.size :], CODECS[codec])
 
 
 def read_message(stream) -> tuple[int, bytes] | None:

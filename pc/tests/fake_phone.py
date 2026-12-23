@@ -29,14 +29,19 @@ def phone_time() -> int:
     return time.perf_counter_ns() // 1000 + CLOCK_AHEAD
 
 
-def make_video(seconds=2, width=1920, height=1080, megabits=20) -> list[tuple[bytes, bool]]:
-    """Moving colours with some noise. Gives each frame's H.264 and whether it's a keyframe."""
-    codec = av.CodecContext.create("libx264", "w")
+def make_video(seconds=2, width=1920, height=1080, megabits=20, encoder="libx264") -> list[tuple[bytes, bool, str]]:
+    """Moving colours with some noise. Gives each frame's data, whether it's a keyframe, and the codec."""
+    codec = av.CodecContext.create(encoder, "w")
     codec.width, codec.height, codec.pix_fmt = width, height, "yuv420p"
     codec.time_base, codec.framerate = Fraction(1, 60), Fraction(60)
     codec.bit_rate = megabits * 1_000_000
     codec.gop_size, codec.max_b_frames = 60, 0
-    codec.options = {"preset": "ultrafast", "tune": "zerolatency"}
+    if encoder == "hevc_nvenc":
+        codec.options = {"preset": "p1", "tune": "ull", "zerolatency": "1"}
+    else:
+        codec.options = {"preset": "ultrafast", "tune": "zerolatency"}
+    if encoder == "libx265":
+        codec.options |= {"x265-params": "log-level=none:repeat-headers=1"}
     noise = np.random.default_rng(1).integers(0, 24, (height, width), np.uint8)
     video = []
     for index in range(seconds * 60):
@@ -48,15 +53,17 @@ def make_video(seconds=2, width=1920, height=1080, megabits=20) -> list[tuple[by
         picture[height * 5 // 4 :] = 150 - index % 60
         frame = av.VideoFrame.from_ndarray(picture, format="yuv420p")
         frame.pts = index
-        video += [(bytes(packet), packet.is_keyframe) for packet in codec.encode(frame)]
-    return video
+        video += codec.encode(frame)
+    video += codec.encode(None)
+    return [(bytes(packet), packet.is_keyframe, "h264" if encoder == "libx264" else "hevc") for packet in video]
 
 
 class FakePhone:
-    def __init__(self, frames, port=0, fps=60, drop=(), frames_720p=None):
-        self.videos = {"1080p": frames, "720p": frames_720p or frames}
+    def __init__(self, frames, port=0, fps=60, drop=(), frames_720p=None, frames_4k=None):
+        self.videos = {"1080p": frames, "720p": frames_720p or frames, "4k": frames_4k or frames}
+        self.focus: list[dict] = []
         self.settings = {
-            "lens": "wide", "resolution": "1080p", "stabilise": False,
+            "lens": "wide", "resolution": "1080p", "stabilise": False, "portrait": False,
             "flip": False, "mirror": False, "brightness": 0,
         }  # fmt: skip
         self.fps = fps
@@ -106,6 +113,8 @@ class FakePhone:
                             client.sendall(protocol.pack(protocol.PONG, pong))
                     elif kind == protocol.ACK:
                         waiting.discard(protocol.ACK_BODY.unpack(payload)[0])
+                    elif kind == protocol.FOCUS:
+                        self.focus.append(json.loads(payload))
                     elif kind == protocol.CHANGE:
                         self.settings |= json.loads(payload)
                         with lock:
@@ -138,7 +147,7 @@ class FakePhone:
                 # Like a new encoder on the phone: another size, starting with a keyframe.
                 frames = self.videos[self.settings["resolution"]]
                 position = 0
-            data, is_keyframe = frames[position % len(frames)]
+            data, is_keyframe, codec = frames[position % len(frames)]
             position += 1
             self.most_waiting = max(self.most_waiting, len(waiting))
             if len(waiting) >= MAX_WAITING:
@@ -147,7 +156,7 @@ class FakePhone:
             captured = phone_time()
             if number not in self.drop:
                 waiting.add(number)
-                frame = protocol.VideoFrame(number, is_keyframe, captured, phone_time(), data)
+                frame = protocol.VideoFrame(number, is_keyframe, captured, phone_time(), data, codec)
                 with lock:
                     client.sendall(protocol.pack_video(frame))
             number += 1
@@ -156,9 +165,11 @@ class FakePhone:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--usb-port", type=int, default=27099)
+    parser.add_argument("--4k", dest="big", action="store_true", help="also offer 4K (needs an NVIDIA card)")
     args = parser.parse_args()
     small = make_video(width=1280, height=720, megabits=12)
-    phone = FakePhone(make_video(), protocol.APP_PORT, frames_720p=small)
+    big = make_video(width=3840, height=2160, megabits=40, encoder="hevc_nvenc") if args.big else None
+    phone = FakePhone(make_video(), protocol.APP_PORT, frames_720p=small, frames_4k=big)
     fake = FakeUsbmux(port=args.usb_port).start()
     print(f"Fake phone ready. Set USBMUXD_SOCKET_ADDRESS={fake.address}", flush=True)
     phone.serve()

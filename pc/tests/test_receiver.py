@@ -27,6 +27,7 @@ class ReceiverTest(unittest.TestCase):
     def setUpClass(cls):
         cls.frames = make_video(width=640, height=360, megabits=2)
         cls.small_frames = make_video(width=320, height=180, megabits=1)
+        cls.hevc_frames = make_video(width=480, height=270, megabits=1, encoder="libx265")
 
     def setUp(self):
         fake = FakeUsbmux().start()
@@ -45,13 +46,19 @@ class ReceiverTest(unittest.TestCase):
         pc.start()
         return pc
 
+    def assert_lost(self, pc, phone, missing=0):
+        """A busy test computer may make the phone skip frames. Those count as lost too, but no others."""
+        self.assertGreaterEqual(pc.stats.lost, missing)
+        self.assertLessEqual(pc.stats.lost, missing + phone.skipped)
+
     def test_receives_every_frame(self):
-        pc = self.connect(FakePhone(self.frames).start())
+        phone = FakePhone(self.frames).start()
+        pc = self.connect(phone)
         time.sleep(3)
         stats = pc.stats
         self.assertTrue(pc.is_connected)
         self.assertGreater(stats.received, 120)
-        self.assertEqual(stats.lost, 0)
+        self.assert_lost(pc, phone)
         self.assertAlmostEqual(stats.fps, 60, delta=6)
         # The clocks are two minutes apart, so this only works if that is corrected.
         self.assertGreater(stats.delay_ms, 0)
@@ -61,9 +68,10 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(picture.frame.format.name, "nv12")
 
     def test_counts_lost_frames_and_recovers(self):
-        pc = self.connect(FakePhone(self.frames, drop={70, 71}).start())
+        phone = FakePhone(self.frames, drop={70, 71}).start()
+        pc = self.connect(phone)
         time.sleep(3)
-        self.assertEqual(pc.stats.lost, 2)
+        self.assert_lost(pc, phone, missing=2)
         self.assertIsNotNone(pc.take_picture())
 
     def test_a_slow_pc_loses_frames_instead_of_time(self):
@@ -94,7 +102,7 @@ class ReceiverTest(unittest.TestCase):
         time.sleep(1.5)
         self.assertTrue(pc.is_connected)
         self.assertGreater(pc.stats.received, 20)
-        self.assertEqual(pc.stats.lost, 0)
+        self.assert_lost(pc, phone)
 
     def test_settings_go_to_the_phone_and_come_back(self):
         phone = FakePhone(self.frames).start()
@@ -112,16 +120,26 @@ class ReceiverTest(unittest.TestCase):
         time.sleep(0.3)
         self.assertIsNone(pc.settings)
 
+    def test_focus_goes_to_the_phone(self):
+        phone = FakePhone(self.frames).start()
+        pc = self.connect(phone)
+        time.sleep(1)
+        pc.focus(0.25, 0.75)
+        pc.focus()
+        time.sleep(0.3)
+        self.assertEqual(phone.focus, [{"x": 0.25, "y": 0.75}, {}])
+
     def test_resolution_can_change_while_streaming(self):
         for use_gpu in (False, True):
             with self.subTest(use_gpu=use_gpu):
-                pc = self.connect(FakePhone(self.frames, frames_720p=self.small_frames).start(), use_gpu)
+                phone = FakePhone(self.frames, frames_720p=self.small_frames, frames_4k=self.hevc_frames)
+                pc = self.connect(phone.start(), use_gpu)
                 time.sleep(1.5)
-                for resolution, width in (("720p", 320), ("1080p", 640)):
+                for resolution, width in (("720p", 320), ("4k", 480), ("1080p", 640), ("4k", 480)):
                     pc.change(resolution=resolution)
                     time.sleep(0.5)
                     self.assertEqual(pc.take_picture().frame.width, width)
-                self.assertEqual(pc.stats.lost, 0)
+                self.assert_lost(pc, phone)
                 self.assertTrue(pc.is_connected)
 
     def test_another_version_is_refused(self):

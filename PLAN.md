@@ -9,7 +9,7 @@ Each step has to work on the real phone before the next one starts.
 | 1. Cable test | A tiny iPhone app sends numbers over USB, a PC script prints them | The numbers count up on the PC with none missing | Done on 2026-12-23: 600 numbers over the cable, 0 missing (iPhone 14, iOS 26.6.1) |
 | 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Done on 2026-12-23: steady 60 fps on the real iPhone 14 (short test, numbers below) |
 | 3. OBS | The picture gets into OBS, in the normal and the vertical scene | Both scenes show it at once | Not started |
-| 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Started before step 3. Built, waiting for the test on the phone: camera (main or ultra wide), 1080p or 720p, stabilise, flip, mirror, brightness. Still to do: the front camera, 30 fps, locks, manual shutter, ISO, white balance and focus |
+| 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Started before step 3. Built, waiting for the test on the phone: camera (main or ultra wide), 720p, 1080p or 4K, stabilise, portrait, flip, mirror, brightness, tap or click to focus. Still to do: the front camera, 30 fps, locks, manual shutter, ISO, white balance and a focus slider |
 | 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Not started |
 
 ## How the video travels
@@ -29,6 +29,8 @@ iPhone camera -> hardware H.264 encoder -> TCP port on the phone
 - **Build:** GitHub Actions makes an unsigned IPA, because there is no Mac. iloader signs and installs it with a free Apple ID. AltServer 1.8.7 failed with "Invalid anisette data".
 - **PC app:** Python with Qt for the window and FFmpeg for decoding on the graphics card.
 - **USB:** a small client written for this project (`pc/usbmux.py`).
+- **Decoding:** NVIDIA's decoder first, then Direct3D, then the processor. With a pretend phone at 1080p60 and the preview on, a GTX 1650 PC used 1.3 % of its processor this way and 4.2 % with Direct3D. 4K60 used 3.1 %.
+- **4K:** sent as HEVC at 40 Mbps, because Apple records 4K at 60 fps only that way.
 - **Settings:** the phone keeps them and both apps can change them. Stabilising uses the low latency kind from iOS 26, which adds no delay according to Apple.
 - **Getting into OBS:** a Windows 11 virtual camera is tried first, then an OBS Media Source, then a small OBS plugin. Step 3 measures them and picks the one with the lowest stable delay.
 

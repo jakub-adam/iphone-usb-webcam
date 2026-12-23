@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
@@ -93,15 +93,80 @@ class Number(QWidget):
         self._value.setText(text)
 
 
+def point_in_picture(place: QPointF, view: QSize, picture: QSize) -> tuple[float, float] | None:
+    """Where in the picture a click landed, from 0 to 1. None if it hit the bars around it."""
+    if picture.isEmpty():
+        return None
+    shown = QSizeF(picture).scaled(QSizeF(view), Qt.AspectRatioMode.KeepAspectRatio)
+    x = (place.x() - (view.width() - shown.width()) / 2) / shown.width()
+    y = (place.y() - (view.height() - shown.height()) / 2) / shown.height()
+    return (x, y) if 0 <= x <= 1 and 0 <= y <= 1 else None
+
+
+class FocusRing(QWidget):
+    """A ring that shows for a moment where the camera was told to focus.
+
+    It's a small window of its own, because Windows draws the video over normal widgets.
+    """
+
+    SIZE = 64
+
+    def __init__(self, parent: QWidget):
+        super().__init__(
+            parent,
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.resize(self.SIZE, self.SIZE)
+        self.timer = QTimer(self, singleShot=True, interval=900)
+        self.timer.timeout.connect(self.hide)
+
+    def show_at(self, place):
+        self.move(place.x() - self.SIZE // 2, place.y() - self.SIZE // 2)
+        self.show()
+        self.timer.start()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#8cb4ff"), 2.5))
+        painter.drawEllipse(QRectF(self.rect()).adjusted(3, 3, -3, -3))
+
+
+class VideoView(QVideoWidget):
+    """The live picture. Says where it was clicked."""
+
+    picture_clicked = Signal(float, float)
+
+    def __init__(self):
+        super().__init__()
+        self.picture_size = QSize()
+        self.ring = FocusRing(self)
+        self.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if point := point_in_picture(event.position(), self.size(), self.picture_size):
+            self.ring.show_at(event.globalPosition().toPoint())
+            self.picture_clicked.emit(*point)
+
+
 class CameraControls(QWidget):
     """Buttons and a slider for the camera. The phone has the last word on what is set."""
 
     CHOICES = {
         "lens": (("wide", "Main"), ("ultrawide", "Ultra wide")),
-        "resolution": (("1080p", "1080p"), ("720p", "720p")),
+        "resolution": (("720p", "720p"), ("1080p", "1080p"), ("4k", "4K")),
     }
     SWITCHES = (
         ("stabilise", "Stabilise", "Smooths out shaking. The picture gets a little closer."),
+        ("portrait", "Portrait", "Upright video, for when the phone stands on its short side."),
         ("flip", "Flip", "Turns the picture upside down, for when the phone hangs the other way round."),
         ("mirror", "Mirror", "Swaps left and right, like a mirror."),
     )
@@ -140,12 +205,16 @@ class CameraControls(QWidget):
         self.brightness_value.setFixedWidth(40)
         reset = QPushButton("Reset", toolTip="Back to automatic brightness")
         reset.clicked.connect(lambda: self.brightness.setValue(0))
+        focus = QPushButton("Auto focus", toolTip="Click the picture to focus on something. This goes back to automatic.")
+        focus.clicked.connect(lambda: self.receiver.focus())
         light = QHBoxLayout()
         light.setSpacing(12)
         light.addWidget(QLabel("Brightness"))
         light.addWidget(self.brightness, stretch=1)
         light.addWidget(self.brightness_value)
         light.addWidget(reset)
+        light.addSpacing(14)
+        light.addWidget(focus)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -193,7 +262,7 @@ class Window(QWidget):
         self.setWindowIcon(QIcon(str(ICON)))
         self.setStyleSheet(STYLE)
         self.resize(960, 770)
-        self.setMinimumSize(660, 540)
+        self.setMinimumSize(780, 540)
 
         self.status = QLabel(objectName="status")
         self.preview_button = QPushButton("Hide preview")
@@ -203,8 +272,8 @@ class Window(QWidget):
         top.addStretch()
         top.addWidget(self.preview_button)
 
-        self.video = QVideoWidget()
-        self.video.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.video = VideoView()
+        self.video.picture_clicked.connect(receiver.focus)
         self.empty = QLabel(objectName="empty", alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True)
         holder = QFrame()
         self.stack = QStackedLayout(holder)
@@ -252,6 +321,7 @@ class Window(QWidget):
         if picture is None or not self.preview_on or self.isMinimized():
             return
         self.video.videoSink().setVideoFrame(to_qt(picture.frame))
+        self.video.picture_size = QSize(picture.frame.width, picture.frame.height)
         self.shown += 1
         if picture.captured_at is not None:
             self.window_delays.append(now_us() - picture.captured_at)
