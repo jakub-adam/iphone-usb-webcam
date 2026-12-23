@@ -38,6 +38,8 @@ final class VideoEncoder {
         try set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 1 as CFNumber)
 
         // These help, but not every encoder has them.
+        // The encoder may hold on to one picture at most before it gives out the result.
+        try? set(kVTCompressionPropertyKey_MaxFrameDelayCount, 1 as CFNumber)
         try? set(kVTCompressionPropertyKey_ExpectedFrameRate, fps as CFNumber)
         try? set(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue)
         // At most 1.5 times the bitrate in any one second.
@@ -53,19 +55,24 @@ final class VideoEncoder {
         VTCompressionSessionInvalidate(session)
     }
 
-    /// Calls `completion` on one of the encoder's own threads, with nil if the frame was lost.
+    /// Calls `completion` on one of the encoder's own threads.
     func encode(
         _ picture: CVPixelBuffer, at time: CMTime, capturedAt: Int64,
-        completion: @escaping (EncodedFrame?) -> Void
+        completion: @escaping (Result<EncodedFrame, Failure>) -> Void
     ) {
         let status = VTCompressionSessionEncodeFrame(
             session, imageBuffer: picture, presentationTimeStamp: time, duration: .invalid,
             frameProperties: nil, infoFlagsOut: nil
         ) { status, _, sample in
-            guard status == noErr, let sample else { return completion(nil) }
-            completion(Self.annexB(sample, capturedAt: capturedAt))
+            guard status == noErr, let sample else {
+                return completion(.failure(Failure(step: "compress", code: status)))
+            }
+            guard let frame = Self.annexB(sample, capturedAt: capturedAt) else {
+                return completion(.failure(Failure(step: "read result", code: 0)))
+            }
+            completion(.success(frame))
         }
-        if status != noErr { completion(nil) }
+        if status != noErr { completion(.failure(Failure(step: "take picture", code: status))) }
     }
 
     private func set(_ key: CFString, _ value: CFTypeRef?) throws {

@@ -40,6 +40,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - name: Install the video libraries
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q $(grep -E '^(av|numpy)==' pc/requirements.txt)
       - name: Build for the simulator
         run: |
           xcodebuild build \
@@ -57,8 +61,6 @@ jobs:
           xcrun simctl boot "$UDID"
       - name: Send video from the app to the PC code
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q $(grep -E '^(av|numpy)==' pc/requirements.txt)
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/UsbWebcam.app
           xcrun simctl launch "$UDID" io.github.jakub-adam.usbwebcam

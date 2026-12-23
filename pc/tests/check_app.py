@@ -23,7 +23,7 @@ def check(pictures_wanted: int, seconds: float, save_to: str) -> bool:
             pictures += 1
             last, stats = picture, pc.stats
         time.sleep(0.002)
-    message = pc.message
+    message = f"{pc.message}. Stats: {pc.stats}"
     pc.stop()
     if not last:
         print(f"No picture. {message}")
@@ -36,6 +36,6 @@ def check(pictures_wanted: int, seconds: float, save_to: str) -> bool:
 
 
 if __name__ == "__main__":
-    first = check(120, 90, "video.png")
+    first = check(120, 60, "video.png")
     print("Second connection:")
     sys.exit(0 if check(60, 30, "video.png") and first else 1)

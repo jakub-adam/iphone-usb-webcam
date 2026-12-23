@@ -209,6 +209,10 @@ class Receiver:
                 phone = json.loads(payload)
                 if skipped_at_start is None:
                     skipped_at_start = phone.get("skipped", 0)
+                if not received:
+                    # No video yet, but the window can already show what the phone reports.
+                    with self._lock:
+                        self._stats = Stats(decoder=decoder.name, phone=phone)
 
             elif kind == protocol.VIDEO:
                 frame = protocol.unpack_video(payload)
