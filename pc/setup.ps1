@@ -59,7 +59,7 @@ $link.Save()
 
 $camera = Join-Path $PSScriptRoot 'camera\iphone_webcam.dll'
 if (Test-Path $camera) {
-    Write-Host 'Adding the iPhone cameras to Windows. Click Yes when Windows asks.'
+    Write-Host 'Adding the iPhone cameras to Windows. Click Yes if Windows asks.'
     $files = Join-Path $target 'camera'
     New-Item -ItemType Directory -Force $files | Out-Null
     Copy-Item $camera $files -Force

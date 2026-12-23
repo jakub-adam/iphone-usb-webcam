@@ -2,7 +2,7 @@
 
 Turns an iPhone 14 into a 1080p 60 fps webcam for OBS on Windows, over the Lightning cable. It needs no Mac, no Wi-Fi and no paid Apple Developer account.
 
-**Status:** the iPhone sends live video through USB, and a window on the PC shows it and controls the camera. It isn't in OBS yet. See [PLAN.md](PLAN.md) for the steps and the targets.
+**Status:** the iPhone sends live video through USB, and a window on the PC shows it and controls the camera. Windows sees the iPhone as a webcam. The test in OBS is still to come. See [PLAN.md](PLAN.md) for the steps and the targets.
 
 ## How it works
 
@@ -14,6 +14,7 @@ The phone's video chip compresses the picture and the PC's graphics card decodes
 |---|---|
 | `ios/` | The iPhone app (Swift, SwiftUI) |
 | `pc/` | The Windows app (Python, Qt, FFmpeg) |
+| `pc/camera/` | The webcam that Windows programs see (C++, Media Foundation) |
 | `.github/workflows/` | Builds the app on a GitHub Mac and tests both sides together |
 
 ## Setup
@@ -28,7 +29,8 @@ You need Windows 11, an iPhone with iOS 17 or newer, a free Apple ID and Python 
 
 A free Apple ID signs apps for 7 days. After that, import the IPA in iloader again. The settings stay.
 
-6. Install the PC app. It goes into `iPhoneWebcam` in your user folder and gets a desktop icon:
+6. From the same run under **Actions**, download `windows-camera` and put `iphone_webcam.dll` into `pc\camera`. Without it you get the PC app but no webcam.
+7. Install the PC app. Windows asks for permission once, because the webcam is installed for all programs. The app goes into `iPhoneWebcam` in your user folder and gets a desktop icon:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File pc\setup.ps1
@@ -43,6 +45,14 @@ A free Apple ID signs apps for 7 days. After that, import the IPA in iloader aga
 Both apps have the same controls: main or ultra wide camera, 720p, 1080p or 4K at 60 fps, stabilise, portrait, flip, mirror and brightness. Click the picture on the PC or tap it on the iPhone to focus there. The phone remembers everything except the focus point.
 
 The delay in the window runs from the camera's timestamp until the picture is handed to the window. It leaves out the time the monitor needs to show it.
+
+### As a webcam
+
+Windows gets two cameras: **iPhone Main** and **iPhone Ultra Wide**. Opening one switches the phone to that lens. In the Windows Camera app the switch button does it.
+
+In OBS, add a **Video Capture Device** and pick **iPhone Main**. For a second scene, add the same source again with **Add Existing** instead of a new one.
+
+Keep **iPhone Webcam** running. Without it, or without the phone, the cameras show a "not connected" picture. To use your own picture, add `-IdleImage C:\path\picture.png` to the setup command. To take the cameras out of Windows, run it with `-RemoveCamera`.
 
 ## Tests
 
