@@ -152,6 +152,11 @@ struct Reader {
         need(source->Stop(), "Stop");
         ComPtr<IMFMediaEvent> event;
         need(source->GetEvent(0, &event), "GetEvent");
+        MediaEventType type = MEUnknown;
+        while (type != MEStreamStopped) {
+            need(stream->GetEvent(0, &event), "GetEvent");
+            event->GetType(&type);
+        }
     }
 };
 
