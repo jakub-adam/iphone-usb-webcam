@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// The back main camera at 1080p and a steady 60 fps, with nothing that adds delay.
+/// A back camera at a steady 60 fps, with nothing that adds delay.
 final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampleBufferDelegate {
     struct Failure: LocalizedError {
         let errorDescription: String?
@@ -8,6 +8,7 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
 
     var onPicture: ((CVPixelBuffer, CMTime, Int64) -> Void)?
     var onProblem: ((String?) -> Void)?
+    var onApplied: (() -> Void)?
     private(set) var droppedPictures = 0
     var previewSession: AVCaptureSession? { session }
 
@@ -16,8 +17,11 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
     private let queue: DispatchQueue
     /// Starting the camera blocks for a while, so it gets a queue of its own.
     private let sessionQueue = DispatchQueue(label: "camera session")
-    private var device: AVCaptureDevice?
-    private var isConfigured = false
+    // These belong to the session queue.
+    private var input: AVCaptureDeviceInput?
+    private var settings = CameraSettings()
+    /// What the camera is set to right now. Nil until it has been set up.
+    private var applied: CameraSettings?
     private var shouldRun = false
     private var observers: [NSObjectProtocol] = []
 
@@ -41,6 +45,20 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
         }
     }
 
+    func apply(_ settings: CameraSettings) {
+        sessionQueue.async {
+            self.settings = settings
+            // Before the first start there is nothing to change yet.
+            guard self.applied != nil else { return }
+            do {
+                try self.configure()
+                if self.session.isRunning { self.report(nil) }
+            } catch {
+                self.report(error.localizedDescription)
+            }
+        }
+    }
+
     func stop() {
         sessionQueue.async {
             self.shouldRun = false
@@ -51,10 +69,7 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
     private func startSession() {
         shouldRun = true
         do {
-            if !isConfigured {
-                try configure()
-                isConfigured = true
-            }
+            try configure()
             if !session.isRunning { session.startRunning() }
             report(session.isRunning ? nil : "The camera didn't start.")
         } catch {
@@ -62,30 +77,50 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
         }
     }
 
+    /// Brings the camera in line with `settings`, touching no more than needed.
     private func configure() throws {
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-            throw Failure(errorDescription: "This device has no back camera.")
+        guard applied != settings else { return }
+        var onlyBrightnessDiffers = applied
+        onlyBrightnessDiffers?.brightness = settings.brightness
+        if onlyBrightnessDiffers != settings { try configureSession() }
+        try setBrightness()
+        applied = settings
+        onApplied?()
+    }
+
+    private func configureSession() throws {
+        let type: AVCaptureDevice.DeviceType = settings.lens == .wide ? .builtInWideAngleCamera : .builtInUltraWideCamera
+        guard let device = AVCaptureDevice.default(type, for: .video, position: .back) else {
+            throw Failure(errorDescription: "This iPhone doesn't have that camera.")
         }
-        guard let format = Self.bestFormat(of: device) else {
-            throw Failure(errorDescription: "The camera can't do 1080p at 60 fps.")
+        guard let format = Self.bestFormat(of: device, for: settings.resolution) else {
+            throw Failure(errorDescription: "This camera can't do \(settings.resolution.rawValue) at 60 fps.")
         }
 
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         session.automaticallyConfiguresCaptureDeviceForWideColor = false
 
-        let input = try AVCaptureDeviceInput(device: device)
-        guard session.canAddInput(input), session.canAddOutput(output) else {
-            throw Failure(errorDescription: "The camera is busy.")
+        if input?.device != device {
+            let newInput = try AVCaptureDeviceInput(device: device)
+            let oldInput = input
+            if let oldInput { session.removeInput(oldInput) }
+            guard session.canAddInput(newInput) else {
+                if let oldInput { session.addInput(oldInput) }
+                throw Failure(errorDescription: "The camera is busy.")
+            }
+            session.addInput(newInput)
+            input = newInput
         }
-        session.addInput(input)
-        session.addOutput(output)
-
-        output.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        ]
-        output.alwaysDiscardsLateVideoFrames = true
-        output.setSampleBufferDelegate(self, queue: queue)
+        if session.outputs.isEmpty {
+            guard session.canAddOutput(output) else { throw Failure(errorDescription: "The camera is busy.") }
+            session.addOutput(output)
+            output.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            ]
+            output.alwaysDiscardsLateVideoFrames = true
+            output.setSampleBufferDelegate(self, queue: queue)
+        }
 
         try device.lockForConfiguration()
         defer { device.unlockForConfiguration() }
@@ -101,19 +136,38 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
         if format.isVideoHDRSupported { device.isVideoHDREnabled = false }
         if format.supportedColorSpaces.contains(.sRGB) { device.activeColorSpace = .sRGB }
 
-        // Stabilisation holds frames back, and the phone sits on a mount anyway.
-        output.connection(with: .video)?.preferredVideoStabilizationMode = .off
-        self.device = device
+        // A new camera means a new connection, so these are always set again.
+        guard let connection = output.connection(with: .video) else { return }
+        connection.show(settings)
+        if connection.isVideoStabilizationSupported {
+            connection.preferredVideoStabilizationMode = settings.stabilise ? Self.stabilisation(for: format) : .off
+        }
     }
 
-    /// 1080p with 60 fps. Prefers full sensor detail, then the format closest to 60 fps.
-    private static func bestFormat(of device: AVCaptureDevice) -> AVCaptureDevice.Format? {
+    private func setBrightness() throws {
+        guard let device = input?.device else { return }
+        try device.lockForConfiguration()
+        defer { device.unlockForConfiguration() }
+        let bias = min(max(Float(settings.brightness), device.minExposureTargetBias), device.maxExposureTargetBias)
+        device.setExposureTargetBias(bias, completionHandler: nil)
+    }
+
+    /// iOS 26 can stabilise without holding frames back. The older kind adds some delay.
+    private static func stabilisation(for format: AVCaptureDevice.Format) -> AVCaptureVideoStabilizationMode {
+        if #available(iOS 26.0, *), format.isVideoStabilizationModeSupported(.lowLatency) { return .lowLatency }
+        return .standard
+    }
+
+    /// The right size with 60 fps. Prefers full sensor detail, then the format closest to 60 fps.
+    private static func bestFormat(
+        of device: AVCaptureDevice, for resolution: CameraSettings.Resolution
+    ) -> AVCaptureDevice.Format? {
         func topRate(_ format: AVCaptureDevice.Format) -> Double {
             format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
         }
         return device.formats.filter { format in
             let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-            return size.width == VideoFormat.width && size.height == VideoFormat.height
+            return size.width == resolution.width && size.height == resolution.height
                 && format.formatDescription.mediaSubType.rawValue == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 && topRate(format) >= Double(VideoFormat.fps)
         }
@@ -162,5 +216,17 @@ final class CameraSource: NSObject, PictureSource, AVCaptureVideoDataOutputSampl
 
     func captureOutput(_ output: AVCaptureOutput, didDrop sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         droppedPictures += 1
+    }
+}
+
+extension AVCaptureConnection {
+    /// Turns and mirrors the picture. Used for the video and for the preview, so both look the same.
+    func show(_ settings: CameraSettings) {
+        let angle: CGFloat = settings.flip ? 180 : 0
+        if isVideoRotationAngleSupported(angle) { videoRotationAngle = angle }
+        if isVideoMirroringSupported {
+            automaticallyAdjustsVideoMirroring = false
+            isVideoMirrored = settings.mirror
+        }
     }
 }

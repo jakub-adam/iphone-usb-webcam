@@ -7,6 +7,8 @@ final class StreamServer {
     var onConnect: (() -> Void)?
     var onDisconnect: (() -> Void)?
     var onProblem: ((String?) -> Void)?
+    /// The PC wants to change these settings (JSON).
+    var onChange: ((Data) -> Void)?
 
     private(set) var isConnected = false
     /// Frames that were sent but that the PC hasn't finished with yet.
@@ -147,6 +149,8 @@ final class StreamServer {
         case .ack where payload.count == 4:
             let number = payload.littleEndianInteger(at: 0, as: UInt32.self)
             if number < nextNumber { finishedNumbers = max(finishedNumbers, number + 1) }
+        case .change:
+            onChange?(payload)
         default:
             break // A newer PC app may send messages this version doesn't know.
         }

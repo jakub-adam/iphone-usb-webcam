@@ -14,6 +14,9 @@ final class Webcam: ObservableObject {
     @Published private(set) var heat = ProcessInfo.processInfo.thermalState
     @Published private(set) var battery: Int?
     @Published private(set) var isCharging = false
+    @Published private(set) var settings = CameraSettings.load()
+    /// Counts how often the camera changed over, so the preview knows when to follow.
+    @Published private(set) var cameraChanges = 0
 
     let source: PictureSource
 
@@ -29,6 +32,7 @@ final class Webcam: ObservableObject {
     private var encoder: VideoEncoder?
     private var framesInEncoder = 0
     private var lastEncoderResult: Int64 = 0
+    private var lastEncoderFailure: Int64 = 0
     private var skippedFrames = 0
     private var framesThisSecond = 0
     private var bytesThisSecond = 0
@@ -46,10 +50,21 @@ final class Webcam: ObservableObject {
         server = StreamServer(queue: queue)
 
         source.onPicture = { [weak self] in self?.handle($0, at: $1, capturedAt: $2) }
+        source.onApplied = { [weak self] in
+            DispatchQueue.main.async { self?.cameraChanges += 1 }
+        }
         source.onProblem = { [weak self] in self?.cameraProblem = $0 }
         server.onProblem = { [weak self] in self?.usbProblem = $0 }
         server.onConnect = { [weak self] in self?.pcConnected() }
         server.onDisconnect = { [weak self] in self?.encoder = nil }
+        server.onChange = { [weak self] changes in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Also answers a change that made no sense, so the PC shows what is really set.
+                self.use(self.settings.merged(with: changes) ?? self.settings)
+            }
+        }
+        source.apply(settings)
     }
 
     func start() {
@@ -70,35 +85,74 @@ final class Webcam: ObservableObject {
         queue.async { self.server.stop() }
     }
 
+    /// Changes settings from the phone's own screen.
+    func change(_ edit: (inout CameraSettings) -> Void) {
+        var changed = settings
+        edit(&changed)
+        use(changed)
+    }
+
+    private func use(_ wanted: CameraSettings) {
+        var newSettings = wanted
+        newSettings.brightness = (wanted.brightness * 10).rounded() / 10
+        if newSettings != settings {
+            settings = newSettings
+            newSettings.save()
+            source.apply(newSettings)
+        }
+        sendSettings()
+    }
+
+    private func sendSettings() {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        queue.async { self.server.send(StreamProtocol.message(.settings, data)) }
+    }
+
     // MARK: - On the video queue
 
     private func pcConnected() {
+        // The next picture starts a new encoder.
+        encoder = nil
         encoderProblem = nil
-        startEncoder()
+        lastEncoderFailure = 0
         sendJSON(.hello, ["version": StreamProtocol.version])
+        DispatchQueue.main.async { self.sendSettings() }
     }
 
+    /// An encoder that fits the picture. Makes a new one if the size changed or the old one got stuck.
     /// A new encoder always starts with a keyframe, so the PC can show it at once.
-    private func startEncoder() {
+    private func currentEncoder(for picture: CVPixelBuffer) -> VideoEncoder? {
+        let width = Int32(CVPixelBufferGetWidth(picture))
+        let height = Int32(CVPixelBufferGetHeight(picture))
+        let now = PhoneClock.now
+
+        if let encoder {
+            let isStuck = framesInEncoder > 0 && now - lastEncoderResult > Self.encoderPatience
+            if isStuck {
+                encoderProblem = "The video encoder got stuck. Starting it again."
+            } else if encoder.width == width, encoder.height == height {
+                return encoder
+            }
+        } else if lastEncoderFailure > 0, now - lastEncoderFailure < Self.encoderPatience {
+            return nil
+        }
+
         framesInEncoder = 0
-        lastEncoderResult = PhoneClock.now
+        lastEncoderResult = now
         do {
             encoder = try VideoEncoder(
-                width: VideoFormat.width, height: VideoFormat.height, fps: VideoFormat.fps, bitrate: VideoFormat.bitrate
+                width: width, height: height, fps: VideoFormat.fps, bitrate: VideoFormat.bitrate(height: height)
             )
         } catch {
             encoder = nil
+            lastEncoderFailure = now
             encoderProblem = error.localizedDescription
         }
+        return encoder
     }
 
     private func handle(_ picture: CVPixelBuffer, at time: CMTime, capturedAt: Int64) {
-        guard server.isConnected, encoder != nil else { return }
-        if framesInEncoder > 0, PhoneClock.now - lastEncoderResult > Self.encoderPatience {
-            encoderProblem = "The video encoder got stuck. Starting it again."
-            startEncoder()
-        }
-        guard let encoder else { return }
+        guard server.isConnected, let encoder = currentEncoder(for: picture) else { return }
         // Skipped before encoding, so the PC never misses a frame that others build on.
         guard server.waitingFrames + framesInEncoder < Self.maxWaitingFrames else {
             skippedFrames += 1

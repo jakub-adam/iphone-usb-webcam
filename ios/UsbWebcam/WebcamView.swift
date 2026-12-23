@@ -4,22 +4,17 @@ import SwiftUI
 struct WebcamView: View {
     @StateObject private var webcam = Webcam()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showsSettings = false
 
     var body: some View {
         VStack(spacing: 10) {
-            StatusBar(webcam: webcam)
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.09))
-                if let session = webcam.source.previewSession {
-                    CameraPreview(session: session)
-                }
-                if let problem = webcam.status.problem {
-                    Notice(text: problem, symbol: "exclamationmark.triangle.fill")
-                } else if webcam.heat == .serious || webcam.heat == .critical {
-                    Notice(text: "The phone is getting hot. Give it some air.", symbol: "thermometer.high")
+            StatusBar(webcam: webcam, showsSettings: $showsSettings)
+            HStack(spacing: 10) {
+                picture
+                if showsSettings {
+                    SettingsPanel(webcam: webcam).frame(width: 270)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding(.vertical, 8)
         .background(Color.black.ignoresSafeArea())
@@ -31,10 +26,26 @@ struct WebcamView: View {
             }
         }
     }
+
+    private var picture: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.09))
+            if let session = webcam.source.previewSession {
+                CameraPreview(session: session, settings: webcam.settings, cameraChanges: webcam.cameraChanges)
+            }
+            if let problem = webcam.status.problem {
+                Notice(text: problem, symbol: "exclamationmark.triangle.fill")
+            } else if webcam.heat == .serious || webcam.heat == .critical {
+                Notice(text: "The phone is getting hot. Give it some air.", symbol: "thermometer.high")
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
 }
 
 private struct StatusBar: View {
     @ObservedObject var webcam: Webcam
+    @Binding var showsSettings: Bool
 
     var body: some View {
         HStack(spacing: 20) {
@@ -57,6 +68,13 @@ private struct StatusBar: View {
             if let battery = webcam.battery {
                 Label("\(battery)%", systemImage: webcam.isCharging ? "battery.100percent.bolt" : "battery.75percent")
             }
+            Button { showsSettings.toggle() } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .background(showsSettings ? Color.cobalt : Color(white: 0.16), in: Circle())
+            }
+            .accessibilityLabel(showsSettings ? "Hide settings" : "Show settings")
         }
         .font(.subheadline)
         .monospacedDigit()
@@ -82,33 +100,13 @@ private struct Notice: View {
 private struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
+    let settings: CameraSettings
+    /// Only here so that the view updates once the camera has changed over.
+    let cameraChanges: Int
+
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            // Turning the phone from one landscape side to the other doesn't change the size,
-            // so nothing else would ask for a new layout.
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(turned), name: UIDevice.orientationDidChangeNotification, object: nil
-            )
-        }
-
-        required init?(coder: NSCoder) { fatalError("not used") }
-
-        @objc private func turned() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.setNeedsLayout() }
-        }
-
-        /// The app is landscape only, so the picture is either straight or upside down.
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            let angle: CGFloat = window?.windowScene?.interfaceOrientation == .landscapeLeft ? 180 : 0
-            if let connection = previewLayer.connection, connection.isVideoRotationAngleSupported(angle) {
-                connection.videoRotationAngle = angle
-            }
-        }
     }
 
     func makeUIView(context: Context) -> PreviewView {
@@ -118,8 +116,9 @@ private struct CameraPreview: UIViewRepresentable {
         return view
     }
 
+    /// Shows what the PC gets, so it's upside down here if it is upside down there.
     func updateUIView(_ view: PreviewView, context: Context) {
-        view.setNeedsLayout()
+        view.previewLayer.connection?.show(settings)
     }
 }
 

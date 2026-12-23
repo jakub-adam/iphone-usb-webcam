@@ -5,6 +5,7 @@ import AVFoundation
 final class TestPatternSource: PictureSource {
     var onPicture: ((CVPixelBuffer, CMTime, Int64) -> Void)?
     var onProblem: ((String?) -> Void)?
+    var onApplied: (() -> Void)?
     let droppedPictures = 0
     let previewSession: AVCaptureSession? = nil
 
@@ -15,12 +16,21 @@ final class TestPatternSource: PictureSource {
 
     init(queue: DispatchQueue) {
         self.queue = queue
+    }
+
+    /// Only the resolution matters here.
+    func apply(_ settings: CameraSettings) {
+        queue.async { self.makePool(settings.resolution) }
+    }
+
+    private func makePool(_ resolution: CameraSettings.Resolution) {
         let attributes: [CFString: Any] = [
-            kCVPixelBufferWidthKey: Int(VideoFormat.width),
-            kCVPixelBufferHeightKey: Int(VideoFormat.height),
+            kCVPixelBufferWidthKey: Int(resolution.width),
+            kCVPixelBufferHeightKey: Int(resolution.height),
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
         ]
+        pool = nil
         CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
     }
 

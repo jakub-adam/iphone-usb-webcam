@@ -17,9 +17,11 @@ HELLO = 1
 VIDEO = 2
 PONG = 3
 STATUS = 4
+SETTINGS = 5  # what the camera is set to, sent on connect and after every change
 # PC -> iPhone
 PING = 16
 ACK = 17
+CHANGE = 18  # the settings to change, with the same names as in SETTINGS
 
 HEADER = struct.Struct("<IB3x")
 VIDEO_HEADER = struct.Struct("<IB3xqq")  # number, keyframe, capture time, send time

@@ -14,8 +14,8 @@ enum StreamProtocol {
     static let maxIncomingPayload = 1024
 
     enum Kind: UInt8 {
-        case hello = 1, video = 2, pong = 3, status = 4
-        case ping = 16, ack = 17
+        case hello = 1, video = 2, pong = 3, status = 4, settings = 5
+        case ping = 16, ack = 17, change = 18
     }
 
     static func message(_ kind: Kind, _ payload: Data) -> Data {

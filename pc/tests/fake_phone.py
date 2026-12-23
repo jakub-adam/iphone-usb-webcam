@@ -5,6 +5,7 @@ an iPhone.
 """
 
 import argparse
+import json
 import socket
 import sys
 import threading
@@ -52,8 +53,12 @@ def make_video(seconds=2, width=1920, height=1080, megabits=20) -> list[tuple[by
 
 
 class FakePhone:
-    def __init__(self, frames, port=0, fps=60, drop=()):
-        self.frames = frames
+    def __init__(self, frames, port=0, fps=60, drop=(), frames_720p=None):
+        self.videos = {"1080p": frames, "720p": frames_720p or frames}
+        self.settings = {
+            "lens": "wide", "resolution": "1080p", "stabilise": False,
+            "flip": False, "mirror": False, "brightness": 0,
+        }  # fmt: skip
         self.fps = fps
         self.drop = set(drop)
         self.skipped = 0
@@ -101,15 +106,21 @@ class FakePhone:
                             client.sendall(protocol.pack(protocol.PONG, pong))
                     elif kind == protocol.ACK:
                         waiting.discard(protocol.ACK_BODY.unpack(payload)[0])
+                    elif kind == protocol.CHANGE:
+                        self.settings |= json.loads(payload)
+                        with lock:
+                            client.sendall(protocol.pack_json(protocol.SETTINGS, self.settings))
             except OSError:
                 pass
             gone.set()
 
         with lock:
             client.sendall(protocol.pack_json(protocol.HELLO, {"version": protocol.VERSION}))
+            client.sendall(protocol.pack_json(protocol.SETTINGS, self.settings))
         threading.Thread(target=listen, daemon=True).start()
 
-        number = source = 0
+        number = source = position = 0
+        frames = None
         start = time.perf_counter()
         next_status = 0.0
         while not gone.is_set():
@@ -122,8 +133,13 @@ class FakePhone:
                 with lock:
                     client.sendall(protocol.pack_json(protocol.STATUS, status))
 
-            data, is_keyframe = self.frames[source % len(self.frames)]
             source += 1
+            if frames is not self.videos[self.settings["resolution"]]:
+                # Like a new encoder on the phone: another size, starting with a keyframe.
+                frames = self.videos[self.settings["resolution"]]
+                position = 0
+            data, is_keyframe = frames[position % len(frames)]
+            position += 1
             self.most_waiting = max(self.most_waiting, len(waiting))
             if len(waiting) >= MAX_WAITING:
                 self.skipped += 1
@@ -141,7 +157,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--usb-port", type=int, default=27099)
     args = parser.parse_args()
-    phone = FakePhone(make_video(), protocol.APP_PORT)
+    small = make_video(width=1280, height=720, megabits=12)
+    phone = FakePhone(make_video(), protocol.APP_PORT, frames_720p=small)
     fake = FakeUsbmux(port=args.usb_port).start()
     print(f"Fake phone ready. Set USBMUXD_SOCKET_ADDRESS={fake.address}", flush=True)
     phone.serve()

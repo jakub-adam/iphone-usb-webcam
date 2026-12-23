@@ -6,6 +6,7 @@ Run it with:  py pc\\webcam.py
 import argparse
 import ctypes
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -15,10 +16,12 @@ from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSlider,
     QStackedLayout,
     QVBoxLayout,
     QWidget,
@@ -39,6 +42,14 @@ QWidget { background: #0b0d12; color: #e9edf5; font-family: "Segoe UI"; font-siz
 QPushButton { background: #1a2130; border: 1px solid #2c3950; border-radius: 8px; padding: 7px 14px; }
 QPushButton:hover { background: #22304a; }
 QPushButton:focus { border-color: #8cb4ff; }
+QPushButton:checked { background: #0047ab; border-color: #0047ab; color: white; }
+QPushButton:checked:focus { border-color: #8cb4ff; }
+QPushButton:disabled { color: #6d7688; }
+QPushButton:checked:disabled { background: #14203a; border-color: #2c3950; }
+QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: #2c3950; }
+QSlider::handle:horizontal { width: 18px; margin: -7px 0; border-radius: 9px; background: #8cb4ff; }
+QSlider::handle:horizontal:focus { background: white; }
+QSlider::handle:horizontal:disabled { background: #2c3950; }
 """
 
 HEAT = {"nominal": "Normal", "fair": "Warm", "serious": "Hot", "critical": "Too hot"}
@@ -82,6 +93,95 @@ class Number(QWidget):
         self._value.setText(text)
 
 
+class CameraControls(QWidget):
+    """Buttons and a slider for the camera. The phone has the last word on what is set."""
+
+    CHOICES = {
+        "lens": (("wide", "Main"), ("ultrawide", "Ultra wide")),
+        "resolution": (("1080p", "1080p"), ("720p", "720p")),
+    }
+    SWITCHES = (
+        ("stabilise", "Stabilise", "Smooths out shaking. The picture gets a little closer."),
+        ("flip", "Flip", "Turns the picture upside down, for when the phone hangs the other way round."),
+        ("mirror", "Mirror", "Swaps left and right, like a mirror."),
+    )
+    ANSWER_TIME = 0.8  # seconds the phone gets before its settings replace what was clicked
+
+    def __init__(self, receiver: Receiver):
+        super().__init__()
+        self.receiver = receiver
+        self.changed_at = 0.0
+        self.choices: dict[tuple[str, str], QPushButton] = {}
+        self.switches: dict[str, QPushButton] = {}
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(6)
+        for name, options in self.CHOICES.items():
+            group = QButtonGroup(self)
+            for value, title in options:
+                button = QPushButton(title, checkable=True)
+                button.clicked.connect(lambda _, name=name, value=value: self.change(name, value))
+                group.addButton(button)
+                buttons.addWidget(button)
+                self.choices[name, value] = button
+            buttons.addSpacing(14)
+        buttons.addStretch()
+        for name, title, tip in self.SWITCHES:
+            button = QPushButton(title, checkable=True, toolTip=tip)
+            button.clicked.connect(lambda checked, name=name: self.change(name, checked))
+            buttons.addWidget(button)
+            self.switches[name] = button
+
+        self.brightness = QSlider(Qt.Orientation.Horizontal, minimum=-30, maximum=30, pageStep=5)
+        self.brightness.setAccessibleName("Brightness")
+        self.brightness.valueChanged.connect(self.change_brightness)
+        self.brightness_value = QLabel("0.0", alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.brightness_value.setFixedWidth(40)
+        reset = QPushButton("Reset", toolTip="Back to automatic brightness")
+        reset.clicked.connect(lambda: self.brightness.setValue(0))
+        light = QHBoxLayout()
+        light.setSpacing(12)
+        light.addWidget(QLabel("Brightness"))
+        light.addWidget(self.brightness, stretch=1)
+        light.addWidget(self.brightness_value)
+        light.addWidget(reset)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addLayout(buttons)
+        layout.addLayout(light)
+        self.refresh()
+
+    def change(self, name: str, value):
+        self.changed_at = time.monotonic()
+        self.receiver.change(**{name: value})
+
+    def change_brightness(self, tenths: int):
+        self.show_brightness(tenths)
+        self.change("brightness", tenths / 10)
+
+    def show_brightness(self, tenths: int):
+        self.brightness_value.setText(f"{tenths / 10:+.1f}" if tenths else "0.0")
+
+    def refresh(self):
+        settings = self.receiver.settings
+        self.setEnabled(settings is not None)
+        waiting = time.monotonic() - self.changed_at < self.ANSWER_TIME
+        if settings is None or waiting or self.brightness.isSliderDown():
+            return
+        for (name, value), button in self.choices.items():
+            if settings.get(name) == value:
+                button.setChecked(True)
+        for name, button in self.switches.items():
+            button.setChecked(bool(settings.get(name)))
+        tenths = round(settings.get("brightness", 0) * 10)
+        self.brightness.blockSignals(True)
+        self.brightness.setValue(tenths)
+        self.brightness.blockSignals(False)
+        self.show_brightness(tenths)
+
+
 class Window(QWidget):
     def __init__(self, receiver: Receiver):
         super().__init__()
@@ -91,8 +191,8 @@ class Window(QWidget):
         self.setWindowTitle("iPhone Webcam")
         self.setWindowIcon(QIcon(str(ICON)))
         self.setStyleSheet(STYLE)
-        self.resize(960, 680)
-        self.setMinimumSize(560, 440)
+        self.resize(960, 770)
+        self.setMinimumSize(660, 540)
 
         self.status = QLabel(objectName="status")
         self.preview_button = QPushButton("Hide preview")
@@ -128,6 +228,8 @@ class Window(QWidget):
         layout.setSpacing(14)
         layout.addLayout(top)
         layout.addWidget(holder, stretch=1)
+        self.controls = CameraControls(receiver)
+        layout.addWidget(self.controls)
         layout.addLayout(bottom)
 
         # Looks for a new picture every few milliseconds, so none waits long.
@@ -173,6 +275,8 @@ class Window(QWidget):
             self.empty.setText(stats.phone["problem"])
             if stats.fps == 0:
                 self.stack.setCurrentWidget(self.empty)
+
+        self.controls.refresh()
 
         # Up to the moment the picture is handed to the window.
         delays, self.window_delays = self.window_delays, []

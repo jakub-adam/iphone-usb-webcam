@@ -17,6 +17,8 @@ final class VideoEncoder {
         var errorDescription: String? { "Video encoder: \(step) failed (\(code))" }
     }
 
+    let width: Int32
+    let height: Int32
     private let session: VTCompressionSession
 
     init(width: Int32, height: Int32, fps: Int, bitrate: Int) throws {
@@ -28,6 +30,8 @@ final class VideoEncoder {
         )
         guard status == noErr, let created else { throw Failure(step: "start", code: status) }
         session = created
+        self.width = width
+        self.height = height
 
         // Without these there would be extra delay or no way to start decoding.
         try set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)

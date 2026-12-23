@@ -26,6 +26,7 @@ class ReceiverTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.frames = make_video(width=640, height=360, megabits=2)
+        cls.small_frames = make_video(width=320, height=180, megabits=1)
 
     def setUp(self):
         fake = FakeUsbmux().start()
@@ -34,12 +35,12 @@ class ReceiverTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def connect(self, phone):
+    def connect(self, phone, use_gpu=False):
         self.addCleanup(phone.close)
         patch = mock.patch.object(protocol, "APP_PORT", phone.port)
         patch.start()
         self.addCleanup(patch.stop)
-        pc = receiver.Receiver(use_gpu=False)
+        pc = receiver.Receiver(use_gpu=use_gpu)
         self.addCleanup(pc.stop)
         pc.start()
         return pc
@@ -94,6 +95,34 @@ class ReceiverTest(unittest.TestCase):
         self.assertTrue(pc.is_connected)
         self.assertGreater(pc.stats.received, 20)
         self.assertEqual(pc.stats.lost, 0)
+
+    def test_settings_go_to_the_phone_and_come_back(self):
+        phone = FakePhone(self.frames).start()
+        pc = self.connect(phone)
+        pc.change(mirror=True)  # Not connected yet, so nothing should happen.
+        time.sleep(1)
+        self.assertEqual(pc.settings["mirror"], False)
+        pc.change(mirror=True, brightness=-1.5)
+        time.sleep(0.3)
+        self.assertEqual(phone.settings["mirror"], True)
+        self.assertEqual((pc.settings["mirror"], pc.settings["brightness"]), (True, -1.5))
+        self.assertEqual(pc.settings["lens"], "wide")
+        phone.close()
+        phone.hang_up()
+        time.sleep(0.3)
+        self.assertIsNone(pc.settings)
+
+    def test_resolution_can_change_while_streaming(self):
+        for use_gpu in (False, True):
+            with self.subTest(use_gpu=use_gpu):
+                pc = self.connect(FakePhone(self.frames, frames_720p=self.small_frames).start(), use_gpu)
+                time.sleep(1.5)
+                for resolution, width in (("720p", 320), ("1080p", 640)):
+                    pc.change(resolution=resolution)
+                    time.sleep(0.5)
+                    self.assertEqual(pc.take_picture().frame.width, width)
+                self.assertEqual(pc.stats.lost, 0)
+                self.assertTrue(pc.is_connected)
 
     def test_another_version_is_refused(self):
         with mock.patch.object(protocol, "VERSION", 99):

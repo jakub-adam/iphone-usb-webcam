@@ -11,13 +11,16 @@ protocol PictureSource: AnyObject {
     /// Pictures that were thrown away because the app was still busy.
     var droppedPictures: Int { get }
     var previewSession: AVCaptureSession? { get }
+    /// Called after the camera switched over to new settings.
+    var onApplied: (() -> Void)? { get set }
+    /// Can be called at any time, also before `start`.
+    func apply(_ settings: CameraSettings)
     func start()
     func stop()
 }
 
 enum VideoFormat {
-    static let width: Int32 = 1920
-    static let height: Int32 = 1080
     static let fps = 60
-    static let bitrate = 20_000_000
+
+    static func bitrate(height: Int32) -> Int { height >= 1080 ? 20_000_000 : 12_000_000 }
 }

@@ -118,6 +118,8 @@ class Receiver:
         self._stats = Stats()
         self._stop = threading.Event()
         self._sock: socket.socket | None = None
+        self._send_lock = threading.Lock()
+        self.settings: dict | None = None  # what the phone says it is set to
         self._thread = threading.Thread(target=self._run, name="receiver", daemon=True)
 
     def start(self):
@@ -138,6 +140,19 @@ class Receiver:
         with self._lock:
             picture, self._picture = self._picture, None
             return picture
+
+    def change(self, **settings):
+        """Asks the phone to change settings. Its answer ends up in `settings`."""
+        sock = self._sock
+        if sock and self.is_connected:
+            try:
+                self._send(sock, protocol.pack_json(protocol.CHANGE, settings))
+            except OSError:
+                pass  # The receiver thread notices the lost connection by itself.
+
+    def _send(self, sock: socket.socket, message: bytes):
+        with self._send_lock:
+            sock.sendall(message)
 
     @property
     def stats(self) -> Stats:
@@ -164,6 +179,7 @@ class Receiver:
             finally:
                 self._sock = None
                 self.is_connected = False
+                self.settings = None
                 with self._lock:
                     self._picture = None
                     self._stats = Stats()
@@ -186,7 +202,7 @@ class Receiver:
 
         while not self._stop.is_set():
             if time.monotonic() >= next_ping:
-                sock.sendall(protocol.pack_ping(now_us()))
+                self._send(sock, protocol.pack_ping(now_us()))
                 next_ping = time.monotonic() + PING_EVERY
 
             message = protocol.read_message(stream)
@@ -204,6 +220,9 @@ class Receiver:
             elif kind == protocol.PONG:
                 sent, phone_time = protocol.PONG_BODY.unpack(payload)
                 clock.add(sent, phone_time, now_us())
+
+            elif kind == protocol.SETTINGS:
+                self.settings = json.loads(payload)
 
             elif kind == protocol.STATUS:
                 phone = json.loads(payload)
@@ -229,7 +248,7 @@ class Receiver:
                         pictures = decoder.decode(frame.data)
                     except av.FFmpegError:
                         waiting_for_keyframe = True
-                sock.sendall(protocol.pack_ack(frame.number))
+                self._send(sock, protocol.pack_ack(frame.number))
 
                 done = now_us()
                 captured_at = clock.to_pc(frame.captured_at) if clock.is_ready else None
