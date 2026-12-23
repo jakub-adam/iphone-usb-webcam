@@ -46,7 +46,7 @@ struct Writer {
         }
         return false;
     }
-    // Left half dark, right half bright.
+    // Left half dark, right half bright. The colour differs between the top and the bottom half.
     void write(UINT32 width, UINT32 height) {
         const LONG64 number = shared->newest + 1;
         Slot& slot = shared->slots[number % kSlots];
@@ -56,7 +56,8 @@ struct Writer {
             memset(data + SIZE_T(y) * width, 50, width / 2);
             memset(data + SIZE_T(y) * width + width / 2, 200, width / 2);
         }
-        memset(data + SIZE_T(width) * height, 90, SIZE_T(width) * height / 2);
+        memset(data + SIZE_T(width) * height, 90, SIZE_T(width) * height / 4);
+        memset(data + SIZE_T(width) * height * 5 / 4, 160, SIZE_T(width) * height / 4);
         slot.width = width;
         slot.height = height;
         InterlockedExchange64(&slot.number, number);
@@ -226,7 +227,7 @@ int wmain(int argc, wchar_t** argv) {
     printf("      %d of %d pictures, delay %.1f ms on average, %.1f ms at worst\n", count, sentMeanwhile, sum / count, worst);
     check(count >= sentMeanwhile * 95 / 100, "nearly every picture arrives");
     check(sum / count < 10, "without delay");
-    check(picture.bright(100, 500) == 50 && picture.bright(1800, 500) == 200 && picture.colour(900, 500) == 90, "and is unchanged");
+    check(picture.bright(100, 500) == 50 && picture.bright(1800, 500) == 200 && picture.colour(900, 500) == 90 && picture.colour(900, 1000) == 160, "and is unchanged");
     running = false;
     phone.join();
 
@@ -234,6 +235,12 @@ int wmain(int argc, wchar_t** argv) {
     writer.write(3840, 2160);
     picture = reader.next();
     check(picture.bright(100, 500) == 50 && picture.bright(1800, 500) == 200, "4K is scaled down");
+    bool isRight = true;
+    for (UINT32 y = 0; y < 1080; y += 2) {
+        if (y >= 536 && y < 544) continue;  // where the two halves meet
+        for (UINT32 x = 0; x < 1920; x += 2) isRight = isRight && picture.colour(x, y) == (y < 540 ? 90 : 160);
+    }
+    check(isRight, "with the right colour everywhere");
     writer.write(1080, 1920);
     picture = reader.next();
     check(picture.bright(300, 500) == 16 && picture.bright(700, 500) == 50 && picture.bright(1200, 500) == 200 && picture.bright(1600, 500) == 16,

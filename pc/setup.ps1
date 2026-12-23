@@ -67,7 +67,13 @@ if (Test-Path $camera) {
     if ($IdleImage) { $picture += '--image', (Resolve-Path $IdleImage).Path }
     & $python @picture
     Test-Step 'Making the "not connected" picture'
-    Invoke-CameraInstall '-From', "`"$files`""
+    # Windows only has to ask again when something changed.
+    $installed = Join-Path $env:ProgramFiles 'iPhone Webcam'
+    $changed = 'iphone_webcam.dll', 'not-connected.nv12' | Where-Object {
+        $there = Join-Path $installed $_
+        -not (Test-Path $there) -or (Get-FileHash $there).Hash -ne (Get-FileHash (Join-Path $files $_)).Hash
+    }
+    if ($changed) { Invoke-CameraInstall '-From', "`"$files`"" }
     & $python (Join-Path $target 'virtual_camera.py') add
     Test-Step 'Adding the cameras'
 }

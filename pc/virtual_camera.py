@@ -62,6 +62,7 @@ class VirtualCamera:
     def __init__(self):
         self._api = _kernel32() if sys.platform == "win32" else None
         self._memory: np.ndarray | None = None
+        self._mapping = None
         self._events: list[int] = []
         self._opened_count = 0
         self._next_try = 0.0
@@ -120,9 +121,12 @@ class VirtualCamera:
             if not mapping:
                 continue
             address = self._api.MapViewOfFile(mapping, FILE_MAP_WRITE_READ, 0, 0, SIZE)
-            self._api.CloseHandle(mapping)
             if not address:
+                self._api.CloseHandle(mapping)
                 continue
+            # Stays open: without it the name disappears together with the last camera, and the
+            # next camera would get new memory that this app doesn't know about.
+            self._mapping = mapping
             self._memory = np.ctypeslib.as_array((ctypes.c_uint8 * SIZE).from_address(address))
             if self._read(0, ctypes.c_uint32) != VERSION:
                 self._memory = None
