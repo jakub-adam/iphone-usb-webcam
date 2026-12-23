@@ -1,0 +1,25 @@
+# Built apps
+*.ipa
+build/
+dist/
+DerivedData/
+xcuserdata/
+
+# Signing files and secrets
+*.p12
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.key
+*.pem
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local tools
+.claude/
+.vscode/

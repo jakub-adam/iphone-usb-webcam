@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: Unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build for iPhone
+        run: |
+          xcodebuild build \
+            -project ios/UsbWebcam.xcodeproj -target UsbWebcam \
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build"
+      - name: Pack the IPA
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Release-iphoneos/UsbWebcam.app dist/Payload/
+          cd dist && zip -qry UsbWebcam.ipa Payload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UsbWebcam-ipa
+          path: dist/UsbWebcam.ipa
+          if-no-files-found: error
+
+  simulator:
+    name: App and script together (simulator)
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the simulator
+        run: |
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [d["udid"] for name in sorted(devices) if "iOS" in name for d in devices[name] if d["name"].startswith("iPhone")]
+          print(phones[-1])')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Build for the simulator
+        run: |
+          xcodebuild build \
+            -project ios/UsbWebcam.xcodeproj -target UsbWebcam \
+            -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build"
+      - name: Send numbers from the app to the script
+        run: |
+          xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/UsbWebcam.app
+          xcrun simctl launch "$UDID" io.github.jakub-adam.usbwebcam
+          python3 pc/tests/fake_usbmux.py 27099 &
+          export USBMUXD_SOCKET_ADDRESS=127.0.0.1:27099
+          python3 pc/cable_test.py --count 100 --give-up 120 &
+          SCRIPT=$!
+          for _ in $(seq 60); do
+            sleep 2
+            kill -0 $SCRIPT 2>/dev/null || break
+            xcrun simctl io "$UDID" screenshot connected.png >/dev/null 2>&1 || true
+          done
+          wait $SCRIPT
+          echo "Second run: the app has to accept a new connection."
+          python3 pc/cable_test.py --count 20 --give-up 30
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulator-screenshot
+          path: connected.png
+          if-no-files-found: warn
+
+  pc:
+    name: PC script tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m unittest discover -s pc/tests -v

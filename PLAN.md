@@ -1,0 +1,43 @@
+# Plan
+
+An iPhone 14 becomes a 1080p 60 fps webcam for OBS on Windows, over the Lightning cable.
+
+Each step has to work on the real phone before the next one starts.
+
+| Step | What gets built | It works when | Status |
+|---|---|---|---|
+| 1. Cable test | A tiny iPhone app sends numbers over USB, a PC script prints them | The numbers count up on the PC with none missing | Built, waiting for the test on the phone |
+| 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Not started |
+| 3. OBS | The picture gets into OBS, in the normal and the vertical scene | Both scenes show it at once | Not started |
+| 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Not started |
+| 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Not started |
+
+## How the video travels
+
+```
+iPhone camera -> hardware H.264 encoder -> TCP port on the phone
+    -> USB cable (Apple's usbmux service) -> PC app -> graphics card decoder -> OBS
+```
+
+- The phone only listens on its own loopback address, so nothing on the Wi-Fi can reach it.
+- 1920x1080, 60 fps, 20 Mbps by default and up to 40, no B-frames, a keyframe every second.
+- Every frame carries a timestamp. If the PC falls behind, old frames are dropped so the delay never builds up.
+
+## Decisions
+
+- **Look:** dark screens with cobalt blue as the accent colour.
+- **Build:** GitHub Actions makes an unsigned IPA, because there is no Mac. AltStore signs it with a free Apple ID.
+- **USB:** a small client written for this project (`pc/usbmux.py`), so nothing extra has to be installed.
+- **Getting into OBS:** a Windows 11 virtual camera is tried first, then an OBS Media Source, then a small OBS plugin. Step 3 measures them and picks the one with the lowest stable delay.
+
+## Final targets
+
+None of these has been measured yet.
+
+| Target | Measured |
+|---|---|
+| 60 minutes at a steady 60 fps, under 0.5 % dropped frames | - |
+| Under 100 ms from real life to OBS, the same for the whole hour | - |
+| Under 5 % CPU on the PC while osu! runs | - |
+| Reconnects by itself after the cable is pulled | - |
+| The phone doesn't overheat or lose battery while plugged in | - |
