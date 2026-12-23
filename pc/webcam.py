@@ -134,6 +134,7 @@ class CameraControls(QWidget):
 
         self.brightness = QSlider(Qt.Orientation.Horizontal, minimum=-30, maximum=30, pageStep=5)
         self.brightness.setAccessibleName("Brightness")
+        self.brightness.setMinimumHeight(24)  # room for the whole handle
         self.brightness.valueChanged.connect(self.change_brightness)
         self.brightness_value = QLabel("0.0", alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.brightness_value.setFixedWidth(40)
