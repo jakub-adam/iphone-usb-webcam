@@ -2,21 +2,23 @@
 
 Turns an iPhone 14 into a 1080p 60 fps webcam for OBS on Windows, over the Lightning cable. It needs no Mac, no Wi-Fi and no paid Apple Developer account.
 
-**Status:** step 1 of 5, the cable test, works on a real iPhone 14. The iPhone app sends numbers through USB and a PC script prints them. There is no video yet. See [PLAN.md](PLAN.md) for the steps and the targets.
+**Status:** step 2 of 5. The iPhone sends live H.264 video through USB and a window on the PC shows it. It isn't in OBS yet. See [PLAN.md](PLAN.md) for the steps and the targets.
 
 ## How it works
 
 The iPhone app opens a TCP port that only the phone itself can reach. Apple's USB service, which comes with iTunes, lets the PC connect to that port through the cable.
 
+The phone's video chip compresses the picture and the PC's graphics card decodes it. The PC confirms every frame. If it falls behind, the phone skips new frames instead of letting the delay grow. Every frame carries the time it was captured, so the PC app can show the delay.
+
 | Folder | What's inside |
 |---|---|
 | `ios/` | The iPhone app (Swift, SwiftUI) |
-| `pc/` | The Windows side (Python for now) |
+| `pc/` | The Windows app (Python, Qt, FFmpeg) |
 | `.github/workflows/` | Builds the app on a GitHub Mac and tests both sides together |
 
 ## Setup
 
-You need Windows 11, an iPhone with iOS 17 or newer, a free Apple ID and Python 3.10 or newer.
+You need Windows 11, an iPhone with iOS 17 or newer, a free Apple ID and Python 3.12 or newer.
 
 1. Install iTunes from the [Microsoft Store](https://www.microsoft.com/p/itunes/9pb2mz1zmb1s) and [iloader](https://github.com/nab138/iloader/releases).
 2. Open the newest green run under **Actions**, download `UsbWebcam-ipa` and unzip it.
@@ -26,17 +28,19 @@ You need Windows 11, an iPhone with iOS 17 or newer, a free Apple ID and Python 
 
 A free Apple ID signs apps for 7 days. After that, import the IPA in iloader again.
 
-## Cable test
-
-1. Open iTunes on the PC and leave it open.
-2. Plug in the iPhone, unlock it and open **USB Webcam**.
-3. Run this in the project folder:
+6. Install the PC app. It goes into `iPhoneWebcam` in your user folder and gets a desktop icon:
 
    ```powershell
-   py pc\cable_test.py
+   powershell -ExecutionPolicy Bypass -File pc\setup.ps1
    ```
 
-The numbers should count up on both screens. Press Ctrl+C to stop and see how many were missing.
+## Use
+
+1. Open iTunes on the PC and leave it open.
+2. Plug in the iPhone, unlock it, open **USB Webcam** and allow the camera.
+3. Open **iPhone Webcam** from the PC's desktop.
+
+The delay in the window runs from the camera's timestamp until the picture is handed to the window. It leaves out the time the monitor needs to show it.
 
 ## Tests
 
@@ -44,4 +48,4 @@ The numbers should count up on both screens. Press Ctrl+C to stop and see how ma
 py -m unittest discover -s pc/tests -v
 ```
 
-These use a stand-in for Apple's USB service, so they run without an iPhone.
+They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that the PC code can decode what it sends.
