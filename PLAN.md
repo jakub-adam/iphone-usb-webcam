@@ -7,7 +7,7 @@ Each step has to work on the real phone before the next one starts.
 | Step | What gets built | It works when | Status |
 |---|---|---|---|
 | 1. Cable test | A tiny iPhone app sends numbers over USB, a PC script prints them | The numbers count up on the PC with none missing | Done on 2026-12-23: 600 numbers over the cable, 0 missing (iPhone 14, iOS 26.6.1) |
-| 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Built, waiting for the test on the phone |
+| 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Done on 2026-12-23: steady 60 fps on the real iPhone 14 (short test, numbers below) |
 | 3. OBS | The picture gets into OBS, in the normal and the vertical scene | Both scenes show it at once | Not started |
 | 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Not started |
 | 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Not started |
@@ -33,12 +33,12 @@ iPhone camera -> hardware H.264 encoder -> TCP port on the phone
 
 ## Final targets
 
-None of these has been measured yet.
+None of these has been fully tested yet. The step 2 numbers come from about a minute with the real phone, with the preview on and osu! closed. They show the direction, not the final result.
 
-| Target | Measured |
-|---|---|
-| 60 minutes at a steady 60 fps, under 0.5 % dropped frames | - |
-| Under 100 ms from real life to OBS, the same for the whole hour | - |
-| Under 5 % CPU on the PC while osu! runs | - |
-| Reconnects by itself after the cable is pulled | - |
-| The phone doesn't overheat or lose battery while plugged in | - |
+| Target | Step 2, about a minute | Final result |
+|---|---|---|
+| 60 minutes at a steady 60 fps, under 0.5 % dropped frames | 60 fps, 0.05 % dropped | - |
+| Under 100 ms from real life to OBS, the same for the whole hour | 49 to 59 ms from the camera timestamp to the PC window. OBS and the screen are not included | - |
+| Under 5 % CPU on the PC while osu! runs | 4.9 %, without osu! | - |
+| Reconnects by itself after the cable is pulled | Only tested with a pretend phone | - |
+| The phone doesn't overheat or lose battery while plugged in | Heat normal, battery 100 % | - |
