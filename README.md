@@ -47,6 +47,20 @@ Both apps have the same controls: main or ultra wide camera, 720p, 1080p or 4K a
 
 The delay in the window runs from the camera's timestamp until the picture is handed to the window. It leaves out the time the monitor needs to show it.
 
+### Filters
+
+**Filters** in the PC app opens a gallery: masks, things to wear, bent faces and other colours. The picture with the filter goes to OBS, Discord and every other program that shows the camera. The button always names the filter that is on, and the app starts without one.
+
+The filters run on the PC only. Clear pictures of a face from the front work best. The pictures are from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), and the face finder is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet). Both have the MIT licence.
+
+### Black screen
+
+Ten seconds after the video starts, the iPhone's screen turns black to save heat and battery. The video goes on. Double tap to get the screen back. A single touch does nothing, although iOS may show its thin line at the bottom edge for a moment.
+
+The moon button turns the screen black right away. **Automatic black screen** in the phone's settings panel turns the ten seconds off.
+
+If the PC disconnects, the screen stays black and the phone waits for it unlocked. To stop, leave the app.
+
 ### As a webcam
 
 Windows gets two cameras: **iPhone Main** and **iPhone Ultra Wide**. Opening one switches the phone to that lens. In the Windows Camera app the switch button does it.
@@ -63,4 +77,4 @@ Without it, or without the phone, the cameras show a "not connected" picture. To
 py -m unittest discover -s pc/tests -v
 ```
 
-They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that it connects to the PC code, obeys its settings and remembers them.
+They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that it connects to the PC code, obeys its settings and remembers them. A second check touches the app and looks at the pixels of the black screen.

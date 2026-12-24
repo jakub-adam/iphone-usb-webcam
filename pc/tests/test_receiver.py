@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import filters
 import protocol
 import receiver
 import usbmux
@@ -115,6 +116,26 @@ class ReceiverTest(unittest.TestCase):
         self.assertGreater(stats.lost, 20)
         self.assertLessEqual(phone.most_waiting, 6)
         self.assertLess(stats.delay_ms, 400)
+
+    def test_a_slow_filter_loses_pictures_instead_of_time(self):
+        class Slow(filters.Filter):
+            needs_face = False
+
+            def draw(self, luma, chroma, face):
+                time.sleep(0.022)  # longer than the 16.7 ms between two pictures
+
+        phone = FakePhone(self.frames).start()
+        with mock.patch.dict(filters.FILTERS, Slow=Slow()):
+            pc = self.connect(phone)
+            time.sleep(1.5)
+            self.assert_lost(pc, phone)  # only a filter may leave pictures out
+            pc.filters.choose("Slow")
+            time.sleep(3)
+            stats = pc.stats
+            pc.stop()
+        self.assertGreater(stats.lost, 20)
+        self.assertLess(stats.lost, 130)  # at most every second one
+        self.assertLess(stats.delay_ms, 70)
 
     def test_reconnects_after_the_cable_is_pulled(self):
         phone = FakePhone(self.frames).start()

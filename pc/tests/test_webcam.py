@@ -53,6 +53,19 @@ class HiddenWindowTest(unittest.TestCase):
             time.sleep(0.01)
         self.assertTrue(condition())
 
+    def test_gallery_chooses_a_filter_and_the_button_names_it(self):
+        self.window.filter_button.click()
+        gallery = self.window.gallery
+        self.assertTrue(gallery.isVisible())
+        gallery.buttons["Clown"].click()
+        self.assertEqual(self.window.receiver.filters.chosen, "Clown")
+        self.window.filter_button.click()
+        self.assertFalse(gallery.isVisible())
+        self.assertEqual(self.window.filter_button.text(), "Filter: Clown")
+        gallery.none.click()
+        self.assertIsNone(self.window.receiver.filters.chosen)
+        self.assertEqual(self.window.filter_button.text(), "Filters")
+
     def test_minimising_hides_and_opening_brings_it_back(self):
         self.window.showMinimized()
         self.wait_until(lambda: not self.window.isVisible())

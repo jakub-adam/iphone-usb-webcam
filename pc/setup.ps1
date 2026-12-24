@@ -38,7 +38,7 @@ if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
 Write-Host "Installing into $target"
 New-Item -ItemType Directory -Force (Join-Path $target 'assets') | Out-Null
 Copy-Item (Join-Path $PSScriptRoot '*.py') $target -Force
-Copy-Item (Join-Path $PSScriptRoot 'assets\*') (Join-Path $target 'assets') -Force
+Copy-Item (Join-Path $PSScriptRoot 'assets\*') (Join-Path $target 'assets') -Recurse -Force
 
 if (-not (Test-Path $python)) {
     py -3 -m venv (Join-Path $target 'python')

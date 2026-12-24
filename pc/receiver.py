@@ -17,6 +17,7 @@ from av.codec.hwaccel import HWAccel
 
 import protocol
 import usbmux
+from filters import FilterStage
 from virtual_camera import VirtualCamera
 
 HELP = {
@@ -28,6 +29,7 @@ SILENCE_LIMIT = 4  # seconds without any message before reconnecting
 PING_EVERY = 0.5
 SERVICE_START_TIME = 40  # seconds that Apple's USB program may need until it answers
 SERVICE_RETRY = 60  # seconds until the next try to start it
+LATE = 15_000  # microseconds behind the usual that a slow filter may cause before a picture is left out
 WINDOW = 1.0  # seconds that fps, bitrate and delay are averaged over
 
 
@@ -128,6 +130,7 @@ class Receiver:
         self._send_lock = threading.Lock()
         self.settings: dict | None = None  # what the phone says it is set to
         self.camera = VirtualCamera()
+        self.filters = FilterStage()
         self._next_service_start = 0.0
         self._service_ready_by = 0.0
         self._thread = threading.Thread(target=self._run, name="receiver", daemon=True)
@@ -231,6 +234,8 @@ class Receiver:
         expected = None
         skipped_at_start = None
         waiting_for_keyframe = True
+        ages = collections.deque(maxlen=60)  # of the last pictures when they were decoded
+        left_out = False
         next_ping = 0.0
 
         while not self._stop.is_set():
@@ -292,12 +297,21 @@ class Receiver:
                         pictures = decoder.decode(frame.data)
                     except av.FFmpegError:
                         waiting_for_keyframe = True
+                captured_at = clock.to_pc(frame.captured_at) if clock.is_ready else None
+                if pictures and captured_at is not None:
+                    # Every picture has to be decoded, but not filtered and shown. When a filter is too
+                    # slow, this leaves out up to every second one instead of letting the delay grow.
+                    ages.append(now_us() - captured_at)
+                    left_out = self.filters.chosen is not None and not left_out and ages[-1] > min(ages) + LATE
+                    if left_out:
+                        lost += 1
+                        pictures = []
                 if pictures:
+                    self.filters.apply(pictures[-1])
                     self.camera.show(pictures[-1])
                 self._send(sock, protocol.pack_ack(frame.number))
 
                 done = now_us()
-                captured_at = clock.to_pc(frame.captured_at) if clock.is_ready else None
                 delay = done - captured_at if captured_at is not None and pictures else None
                 recent.append((done, len(frame.data), delay, frame.sent_at - frame.captured_at))
                 while recent[0][0] < done - WINDOW * 1_000_000:

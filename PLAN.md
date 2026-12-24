@@ -10,7 +10,7 @@ Each step has to work on the real phone before the next one starts.
 | 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Done on 2026-12-23: steady 60 fps on the real iPhone 14 (short test, numbers below) |
 | 3. OBS | The picture gets into OBS, in the normal and the vertical scene | Both scenes show it at once | Built and installed: Windows has the cameras "iPhone Main" and "iPhone Ultra Wide". The Windows Camera app shows the real iPhone. Waiting for the test in OBS |
 | 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Started before step 3. Built, waiting for the test on the phone: camera (main or ultra wide), 720p, 1080p or 4K, stabilise, portrait, flip, mirror, brightness, tap or click to focus. Still to do: the front camera, 30 fps, locks, manual shutter, ISO, white balance and a focus slider |
-| 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Auto reconnect works on the real phone. The NOT CONNECTED picture is shown by the Windows cameras. Built, waiting for the test: the icon next to the clock and running without the iTunes window. Still to do: starting with Windows and the black screen mode |
+| 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Auto reconnect works on the real phone. The NOT CONNECTED picture is shown by the Windows cameras. Built, waiting for the test: the icon next to the clock, running without the iTunes window and the black screen mode. Still to do: starting with Windows |
 
 ## How the video travels
 
@@ -35,6 +35,9 @@ iPhone camera -> hardware H.264 encoder -> TCP port on the phone
 - **Settings:** the phone keeps them and both apps can change them. Stabilising uses the low latency kind from iOS 26, which adds no delay according to Apple. On the real phone the delay still rose from about 50 to 76 ms, so it is best left off.
 - **Getting into OBS:** a Windows 11 virtual camera (`pc/camera`), because every program can use it. With test pictures at 1080p60 it added 2.9 ms (6.0 ms at worst) and lost none of 531, read through DirectShow. An OBS plugin would only save a part of that.
 - **Two cameras, one lens at a time:** opening "iPhone Main" or "iPhone Ultra Wide" switches the phone to that lens. The camera opened last wins.
+
+- **Filters:** drawn on the processor, straight into the decoded picture and only where needed. Real Snapchat filters aren't possible: Snap closed its desktop app in 2023, and its kit for developers needs an account and approval. With a pretend phone at 1080p60 and a big face in the picture, a filter took 2 to 7 ms per picture and 1 to 3 % of the processor. It searches for the face in every second picture and follows it in between. If a filter is too slow, pictures are left out instead of letting the delay grow.
+- **Black screen mode:** only the preview's own connection to the camera is paused, so the video for the PC isn't touched. Losing the PC counts as a pause, not as the end: the screen stays black and the phone stays unlocked, because a locked phone can't reconnect. Streaming ends when the app leaves the screen.
 
 ## Final targets
 

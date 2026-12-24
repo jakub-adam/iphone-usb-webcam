@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -19,17 +19,21 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
+    QScrollArea,
     QSlider,
     QStackedLayout,
     QSystemTrayIcon,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from filters import GALLERY, Sticker, example
 from receiver import Receiver, now_us
 
 ICON = Path(__file__).parent / "assets" / "icon.ico"
@@ -50,6 +54,14 @@ QPushButton:checked { background: #0047ab; border-color: #0047ab; color: white; 
 QPushButton:checked:focus { border-color: #8cb4ff; }
 QPushButton:disabled { color: #6d7688; }
 QPushButton:checked:disabled { background: #14203a; border-color: #2c3950; }
+QToolButton { background: #12151c; border: 1px solid transparent; border-radius: 8px; padding: 6px 2px; font-size: 12px; }
+QToolButton:hover { background: #22304a; }
+QToolButton:focus { border-color: #8cb4ff; }
+QToolButton:checked { background: #0047ab; color: white; }
+QScrollArea { border: none; }
+QScrollBar:vertical { background: transparent; width: 10px; }
+QScrollBar::handle:vertical { background: #2c3950; border-radius: 4px; min-height: 40px; margin: 0 1px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: #2c3950; }
 QSlider::handle:horizontal { width: 18px; margin: -7px 0; border-radius: 9px; background: #8cb4ff; }
 QSlider::handle:horizontal:focus { background: white; }
@@ -256,6 +268,72 @@ class CameraControls(QWidget):
         self.show_brightness(tenths)
 
 
+class FilterGallery(QWidget):
+    """All filters with a picture of each. They run on the PC, the phone knows nothing of them."""
+
+    COLUMNS = 3
+    ICON = 52
+    changed = Signal()
+
+    def __init__(self, receiver: Receiver):
+        super().__init__()
+        self.filters = receiver.filters
+        self.buttons: dict[str, QToolButton] = {}
+        self.group = QButtonGroup(self)
+        self.none = QPushButton("No filter", checkable=True, checked=True)
+        self.none.clicked.connect(lambda: self.choose(None))
+        self.group.addButton(self.none)
+
+        inside = QWidget()
+        sections = QVBoxLayout(inside)
+        sections.setContentsMargins(0, 0, 6, 0)
+        sections.setSpacing(6)
+        for title, items in GALLERY.items():
+            sections.addWidget(QLabel(title, objectName="caption"))
+            grid = QGridLayout()
+            grid.setSpacing(4)
+            for index, (name, item) in enumerate(items.items()):
+                button = QToolButton(text=name, checkable=True, toolButtonStyle=Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                button.setIcon(self._picture(item))
+                button.setIconSize(QSize(self.ICON, self.ICON))
+                button.setFixedSize(88, 88)
+                button.setToolTip(name)
+                button.clicked.connect(lambda _, name=name: self.choose(name))
+                self.group.addButton(button)
+                grid.addWidget(button, index // self.COLUMNS, index % self.COLUMNS)
+                self.buttons[name] = button
+            grid.setColumnStretch(self.COLUMNS, 1)
+            sections.addLayout(grid)
+            sections.addSpacing(6)
+        sections.addStretch()
+        scroll = QScrollArea(widgetResizable=True, horizontalScrollBarPolicy=Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(inside)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(self.none)
+        layout.addWidget(scroll)
+        self.setFixedWidth(self.COLUMNS * 92 + 14)
+
+    @staticmethod
+    def _picture(item) -> QIcon:
+        if isinstance(item, Sticker):
+            return QIcon(str(item.picture))
+        pixels = example(item)
+        height, width = pixels.shape[:2]
+        image = QImage(pixels.data, width, height, width * 4, QImage.Format.Format_RGBA8888)
+        return QIcon(QPixmap.fromImage(image))
+
+    def choose(self, name: str | None):
+        self.filters.choose(name)
+        self.changed.emit()
+
+    def refresh(self):
+        """The video switches a filter off by itself if it doesn't work."""
+        self.buttons.get(self.filters.chosen, self.none).setChecked(True)
+
+
 class Window(QWidget):
     closed = Signal()
 
@@ -280,7 +358,10 @@ class Window(QWidget):
         top.addWidget(self.status)
         top.addSpacing(10)
         top.addWidget(self.in_use)
+        self.filter_button = QPushButton("Filters", checkable=True)
+        self.filter_button.clicked.connect(self.toggle_filters)
         top.addStretch()
+        top.addWidget(self.filter_button)
         top.addWidget(self.preview_button)
 
         self.video = VideoView()
@@ -291,6 +372,10 @@ class Window(QWidget):
         self.stack.addWidget(self.empty)
         self.stack.addWidget(self.video)
         self.preview_on = True
+        self.gallery: FilterGallery | None = None  # made when it's opened for the first time
+        self.middle = QHBoxLayout()
+        self.middle.setSpacing(14)
+        self.middle.addWidget(holder, stretch=1)
 
         self.numbers = {
             "fps": Number("fps"),
@@ -308,7 +393,7 @@ class Window(QWidget):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(14)
         layout.addLayout(top)
-        layout.addWidget(holder, stretch=1)
+        layout.addLayout(self.middle, stretch=1)
         self.controls = CameraControls(receiver)
         layout.addWidget(self.controls)
         layout.addLayout(bottom)
@@ -326,6 +411,13 @@ class Window(QWidget):
         self.preview_on = not self.preview_on
         self.preview_button.setText("Hide preview" if self.preview_on else "Show preview")
         self.show_text()
+
+    def toggle_filters(self, on: bool):
+        if self.gallery is None:
+            self.gallery = FilterGallery(self.receiver)
+            self.gallery.changed.connect(self.show_text)
+            self.middle.addWidget(self.gallery)
+        self.gallery.setVisible(on)
 
     def show_picture(self):
         picture = self.receiver.take_picture()
@@ -361,6 +453,11 @@ class Window(QWidget):
                 self.stack.setCurrentWidget(self.empty)
 
         self.controls.refresh()
+        # Always says which one is on, so nobody joins a call as a clown by accident.
+        chosen = self.receiver.filters.chosen
+        self.filter_button.setText(f"Filter: {chosen}" if chosen else "Filters")
+        if self.gallery is not None:
+            self.gallery.refresh()
 
         # Up to the moment the picture is handed to the window.
         delays, self.window_delays = self.window_delays, []
