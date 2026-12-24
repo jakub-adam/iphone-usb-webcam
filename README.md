@@ -38,9 +38,10 @@ A free Apple ID signs apps for 7 days. After that, import the IPA in iloader aga
 
 ## Use
 
-1. Open iTunes on the PC and leave it open.
-2. Plug in the iPhone, unlock it, open **USB Webcam** and allow the camera.
-3. Open **iPhone Webcam** from the PC's desktop.
+1. Plug in the iPhone, unlock it, open **USB Webcam** and allow the camera.
+2. Open **iPhone Webcam** from the PC's desktop.
+
+iTunes has to be installed but not open. The PC app starts the small USB program inside it when nothing else has, and stops it again when you quit. This works with iTunes from the Microsoft Store. The iTunes from Apple's website runs its USB service all the time anyway.
 
 Both apps have the same controls: main or ultra wide camera, 720p, 1080p or 4K at 60 fps, stabilise, portrait, flip, mirror and brightness. Click the picture on the PC or tap it on the iPhone to focus there. The phone remembers everything except the focus point.
 
@@ -52,7 +53,9 @@ Windows gets two cameras: **iPhone Main** and **iPhone Ultra Wide**. Opening one
 
 In OBS, add a **Video Capture Device** and pick **iPhone Main**. For a second scene, add the same source again with **Add Existing** instead of a new one.
 
-Keep **iPhone Webcam** running. Without it, or without the phone, the cameras show a "not connected" picture. To use your own picture, add `-IdleImage C:\path\picture.png` to the setup command. To take the cameras out of Windows, run it with `-RemoveCamera`.
+Keep **iPhone Webcam** running. Minimised, it sits in the hidden icons next to the clock. Click it there, or start it again, to bring the window back. Closing the window ends it.
+
+Without it, or without the phone, the cameras show a "not connected" picture. To use your own picture, add `-IdleImage C:\path\picture.png` to the setup command. To take the cameras out of Windows, run it with `-RemoveCamera`.
 
 ## Tests
 

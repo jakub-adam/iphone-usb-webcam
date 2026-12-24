@@ -10,7 +10,7 @@ Each step has to work on the real phone before the next one starts.
 | 2. First picture | 1080p60 H.264 video in a window on the PC | The picture is live and stays at 60 fps | Done on 2026-12-23: steady 60 fps on the real iPhone 14 (short test, numbers below) |
 | 3. OBS | The picture gets into OBS, in the normal and the vertical scene | Both scenes show it at once | Built and installed: Windows has the cameras "iPhone Main" and "iPhone Ultra Wide". The Windows Camera app shows the real iPhone. Waiting for the test in OBS |
 | 4. Settings | Locks, sliders, rotation, mirror, control from the PC | Every setting can be changed from the PC | Started before step 3. Built, waiting for the test on the phone: camera (main or ultra wide), 720p, 1080p or 4K, stabilise, portrait, flip, mirror, brightness, tap or click to focus. Still to do: the front camera, 30 fps, locks, manual shutter, ISO, white balance and a focus slider |
-| 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Not started |
+| 5. Polish | Auto reconnect, tray, black screen mode, NOT CONNECTED picture | Pulling the cable and plugging it back in needs no clicks | Auto reconnect works on the real phone. The NOT CONNECTED picture is shown by the Windows cameras. Built, waiting for the test: the icon next to the clock and running without the iTunes window. Still to do: starting with Windows and the black screen mode |
 
 ## How the video travels
 

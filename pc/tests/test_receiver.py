@@ -1,4 +1,5 @@
 import os
+import socket
 import sys
 import time
 import unittest
@@ -10,8 +11,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import protocol
 import receiver
+import usbmux
+import virtual_camera
 from fake_phone import FakePhone, make_video
 from fake_usbmux import FakeUsbmux
+
+# Keeps the test pictures out of the real cameras, which another program may be showing.
+virtual_camera.NAME = f"iPhoneWebcam.Test{os.getpid()}"
 
 
 class PhoneClockTest(unittest.TestCase):
@@ -35,6 +41,27 @@ class ReceiverTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"USBMUXD_SOCKET_ADDRESS": fake.address})
         patch.start()
         self.addCleanup(patch.stop)
+
+    def test_starts_the_usb_service_when_it_is_missing(self):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            address = f"127.0.0.1:{free.getsockname()[1]}"
+        service = mock.Mock(**{"poll.return_value": None})
+        pc = receiver.Receiver(use_gpu=False)
+        with (
+            mock.patch.dict(os.environ, {"USBMUXD_SOCKET_ADDRESS": address}),
+            mock.patch.object(usbmux, "start_service", return_value=service) as start,
+        ):
+            pc.start()
+            time.sleep(2.5)
+            message = pc.message
+            pc.stop()
+        start.assert_called_once()  # and not again every second
+        self.assertEqual(message, "Starting Apple's USB service.")
+        service.terminate.assert_called_once()
+
+    def test_leaves_the_real_usb_service_alone_in_tests(self):
+        self.assertIsNone(usbmux.start_service())
 
     def connect(self, phone, use_gpu=False):
         self.addCleanup(phone.close)

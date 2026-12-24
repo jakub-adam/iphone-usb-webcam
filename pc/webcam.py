@@ -10,19 +10,22 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSlider,
     QStackedLayout,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +33,7 @@ from PySide6.QtWidgets import (
 from receiver import Receiver, now_us
 
 ICON = Path(__file__).parent / "assets" / "icon.ico"
+APP_ID = "jakub-adam.iphone-usb-webcam"
 
 STYLE = """
 QWidget { background: #0b0d12; color: #e9edf5; font-family: "Segoe UI"; font-size: 14px; }
@@ -253,8 +257,11 @@ class CameraControls(QWidget):
 
 
 class Window(QWidget):
+    closed = Signal()
+
     def __init__(self, receiver: Receiver):
         super().__init__()
+        self.hide_when_minimised = False
         self.receiver = receiver
         self.shown = 0
         self.window_delays: list[int] = []
@@ -322,7 +329,7 @@ class Window(QWidget):
 
     def show_picture(self):
         picture = self.receiver.take_picture()
-        if picture is None or not self.preview_on or self.isMinimized():
+        if picture is None or not self.preview_on or self.isMinimized() or not self.isVisible():
             return
         self.video.videoSink().setVideoFrame(to_qt(picture.frame))
         self.video.picture_size = QSize(picture.frame.width, picture.frame.height)
@@ -368,11 +375,63 @@ class Window(QWidget):
         self.numbers["heat"].show_value(HEAT.get(phone.get("heat"), "-"))
         self.numbers["battery"].show_value(f"{battery}%" if battery is not None else "-")
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and self.isMinimized() and self.hide_when_minimised:
+            QTimer.singleShot(0, self.hide)  # after Windows is done minimising
+
+    def open(self):
+        """Brings the window back, wherever it is."""
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def closeEvent(self, event):
         self.picture_timer.stop()
         self.text_timer.stop()
         self.receiver.stop()
         super().closeEvent(event)
+        self.closed.emit()
+
+
+class TrayIcon(QSystemTrayIcon):
+    """The icon next to the clock. The window hides there when it's minimised."""
+
+    def __init__(self, window: Window):
+        super().__init__(window.windowIcon(), window)
+        self.setToolTip("iPhone Webcam")
+        self.menu = QMenu()
+        self.menu.addAction("Open", window.open)
+        self.menu.addAction("Quit", window.close)
+        self.setContextMenu(self.menu)
+        self.activated.connect(
+            lambda reason: window.open() if reason == QSystemTrayIcon.ActivationReason.Trigger else None
+        )
+
+
+def open_running_app(name: str = APP_ID) -> bool:
+    """Asks an app that already runs to show its window. False if there is none."""
+    if sys.platform == "win32":
+        # Windows only lets the program that was just started pass on the right to come to the front.
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)
+    socket = QLocalSocket()
+    socket.connectToServer(name)
+    return socket.waitForConnected(500)
+
+
+def listen_for_second_start(window: Window, name: str = APP_ID) -> QLocalServer:
+    server = QLocalServer(window)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+
+    def answer():
+        while connection := server.nextPendingConnection():
+            connection.deleteLater()
+        window.open()
+
+    server.newConnection.connect(answer)
+    server.listen(name)
+    return server
 
 
 def main() -> int:
@@ -382,10 +441,18 @@ def main() -> int:
 
     if sys.platform == "win32":
         # Gives the taskbar button this app's icon instead of Python's.
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("jakub-adam.iphone-usb-webcam")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     app = QApplication(sys.argv[:1])
+    if open_running_app():
+        return 0
+    app.setQuitOnLastWindowClosed(False)  # hiding the window must not end the app
     receiver = Receiver(use_gpu=not args.no_gpu)
     window = Window(receiver)
+    window.closed.connect(app.quit)
+    listen_for_second_start(window)
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        TrayIcon(window).show()
+        window.hide_when_minimised = True
     receiver.start()
     window.show()
     return app.exec()

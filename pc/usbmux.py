@@ -1,6 +1,6 @@
 """A small client for Apple's USB service (usbmux), using only the standard library.
 
-On Windows the service comes with iTunes and listens on 127.0.0.1:27015. It can list
+On Windows the service comes with iTunes and listens on 127.0.0.1:27015. iTunes itself doesn't have to be open. It can list
 the iPhones on the cable and open a connection to a TCP port on one of them.
 """
 
@@ -8,7 +8,10 @@ import os
 import plistlib
 import socket
 import struct
+import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULT_ADDRESS = "127.0.0.1:27015"
 PLIST_VERSION = 1
@@ -40,6 +43,51 @@ class AppNotOpen(UsbError):
 class Device:
     id: int
     serial: str
+
+
+def find_service() -> Path | None:
+    """Apple's USB program inside iTunes from the Microsoft Store, if that is installed."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    packages = (
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion"
+        r"\AppModel\Repository\Packages"
+    )
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, packages) as key:
+            names = [winreg.EnumKey(key, index) for index in range(winreg.QueryInfoKey(key)[0])]
+            for name in names:
+                if not name.startswith("AppleInc.iTunes_"):
+                    continue
+                with winreg.OpenKey(key, name) as package:
+                    folder = Path(winreg.QueryValueEx(package, "PackageRootFolder")[0])
+                program = folder / "AMDS64" / "AppleMobileDeviceProcess.exe"
+                if program.exists():
+                    return program
+    except OSError:
+        pass
+    return None
+
+
+def start_service() -> subprocess.Popen | None:
+    """Starts Apple's USB program without the iTunes window. iTunes normally does this itself."""
+    # Another address means another service, for example the one in the tests.
+    program = None if "USBMUXD_SOCKET_ADDRESS" in os.environ else find_service()
+    if program is None:
+        return None
+    try:
+        return subprocess.Popen(
+            [str(program)],
+            cwd=program.parent,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except OSError:
+        return None
 
 
 def _open_service() -> socket.socket:

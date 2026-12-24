@@ -8,6 +8,7 @@ that answer, so a slow PC loses frames instead of building up delay.
 import collections
 import json
 import socket
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -20,7 +21,7 @@ import usbmux
 from virtual_camera import VirtualCamera
 
 HELP = {
-    usbmux.ServiceNotRunning: "Open iTunes and leave it open.",
+    usbmux.ServiceNotRunning: "Install iTunes from the Microsoft Store. If you have it already, open it.",
     usbmux.NoPhone: "Plug the iPhone in, unlock it and tap Trust.",
     usbmux.AppNotOpen: "Open USB Webcam on the iPhone.",
 }
@@ -126,6 +127,8 @@ class Receiver:
         self._send_lock = threading.Lock()
         self.settings: dict | None = None  # what the phone says it is set to
         self.camera = VirtualCamera()
+        self._service: subprocess.Popen | None = None  # Apple's USB program, if this app started it
+        self._next_service_start = 0.0
         self._thread = threading.Thread(target=self._run, name="receiver", daemon=True)
 
     def start(self):
@@ -139,7 +142,10 @@ class Receiver:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-        self._thread.join(timeout=3)
+        if self._thread.is_alive():
+            self._thread.join(timeout=3)
+        if self._service and self._service.poll() is None:
+            self._service.terminate()
 
     def take_picture(self) -> Picture | None:
         """The newest picture, once. Older ones that nobody took are gone."""
@@ -179,6 +185,10 @@ class Receiver:
             try:
                 sock = usbmux.connect(protocol.APP_PORT)
             except usbmux.UsbError as error:
+                if isinstance(error, usbmux.ServiceNotRunning) and self._start_service():
+                    self.message = "Starting Apple's USB service."
+                    self._stop.wait(1)
+                    continue
                 self.message = f"{error} {HELP.get(type(error), 'Trying again.')}"
                 self._stop.wait(1)
                 continue
@@ -197,6 +207,16 @@ class Receiver:
                     self._picture = None
                     self._stats = Stats()
             self._stop.wait(0.5)
+
+    def _start_service(self) -> bool:
+        """Starts Apple's USB program when nothing else did. False if that doesn't help."""
+        if self._service and self._service.poll() is None:
+            return time.monotonic() < self._next_service_start - 10  # it may need a moment
+        if time.monotonic() < self._next_service_start:
+            return False
+        self._next_service_start = time.monotonic() + 20
+        self._service = usbmux.start_service()
+        return self._service is not None
 
     def _receive(self, sock: socket.socket):
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
