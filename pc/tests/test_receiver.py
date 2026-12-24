@@ -46,22 +46,20 @@ class ReceiverTest(unittest.TestCase):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             address = f"127.0.0.1:{free.getsockname()[1]}"
-        service = mock.Mock(**{"poll.return_value": None})
         pc = receiver.Receiver(use_gpu=False)
         with (
             mock.patch.dict(os.environ, {"USBMUXD_SOCKET_ADDRESS": address}),
-            mock.patch.object(usbmux, "start_service", return_value=service) as start,
+            mock.patch.object(usbmux, "start_service", return_value=True) as start,
         ):
             pc.start()
             time.sleep(2.5)
             message = pc.message
             pc.stop()
         start.assert_called_once()  # and not again every second
-        self.assertEqual(message, "Starting Apple's USB service.")
-        service.terminate.assert_called_once()
+        self.assertIn("Starting Apple's USB service", message)
 
     def test_leaves_the_real_usb_service_alone_in_tests(self):
-        self.assertIsNone(usbmux.start_service())
+        self.assertFalse(usbmux.start_service())
 
     def connect(self, phone, use_gpu=False):
         self.addCleanup(phone.close)

@@ -41,7 +41,7 @@ A free Apple ID signs apps for 7 days. After that, import the IPA in iloader aga
 1. Plug in the iPhone, unlock it, open **USB Webcam** and allow the camera.
 2. Open **iPhone Webcam** from the PC's desktop.
 
-iTunes has to be installed but not open. The PC app starts the small USB program inside it when nothing else has, and stops it again when you quit. This works with iTunes from the Microsoft Store. The iTunes from Apple's website runs its USB service all the time anyway.
+iTunes has to be installed but not open. The PC app starts the small USB program inside it when nothing else has. The first connection then takes up to half a minute. The program has no window and keeps running until you restart Windows. This works with iTunes from the Microsoft Store. The iTunes from Apple's website runs its USB service all the time anyway.
 
 Both apps have the same controls: main or ultra wide camera, 720p, 1080p or 4K at 60 fps, stabilise, portrait, flip, mirror and brightness. Click the picture on the PC or tap it on the iPhone to focus there. The phone remembers everything except the focus point.
 

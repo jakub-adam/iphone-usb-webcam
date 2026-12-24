@@ -71,23 +71,33 @@ def find_service() -> Path | None:
     return None
 
 
-def start_service() -> subprocess.Popen | None:
-    """Starts Apple's USB program without the iTunes window. iTunes normally does this itself."""
+def start_service() -> bool:
+    """Starts Apple's USB program without the iTunes window. It keeps running, like a Windows service.
+
+    It needs up to half a minute before it answers.
+    """
     # Another address means another service, for example the one in the tests.
     program = None if "USBMUXD_SOCKET_ADDRESS" in os.environ else find_service()
     if program is None:
-        return None
+        return False
+    # Programs inside a Store app are only allowed to run as a part of it. This command does that.
+    name, *_, publisher = program.parents[1].name.split("_")
+    command = (
+        f"Invoke-CommandInDesktopPackage -PackageFamilyName '{name}_{publisher}' -AppId iTunes "
+        f"-Command '{program}' -PreventBreakaway -ErrorAction Stop"
+    )
     try:
-        return subprocess.Popen(
-            [str(program)],
-            cwd=program.parent,
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=20,
         )
-    except OSError:
-        return None
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
 
 
 def _open_service() -> socket.socket:
