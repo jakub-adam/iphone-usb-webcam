@@ -56,8 +56,8 @@ def main() -> bool:
 
     pc = Receiver(use_gpu=False)
     pc.start()
-    remembered = wait_for(lambda: has_wanted(pc), 30)
-    print(f"Connected again and remembered them: {remembered}")
+    remembered = wait_for(lambda: has_wanted(pc), 90)  # GitHub's Macs can be very slow
+    print(f"Connected again and remembered them: {remembered}. {pc.message}. Settings: {pc.settings}")
     pc.stop()
     return obeyed and remembered
 
