@@ -63,7 +63,7 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/UsbWebcam.app
-          xcrun simctl launch "$UDID" io.github.jakub-adam.usbwebcam
+          xcrun simctl launch "$UDID" io.github.jakub-adam.usbwebcam -automaticBlackScreen NO
           python3 pc/tests/fake_usbmux.py 27099 &
           (sleep 8; xcrun simctl io "$UDID" screenshot screen.png) &
           USBMUXD_SOCKET_ADDRESS=127.0.0.1:27099 "$RUNNER_TEMP/venv/bin/python" pc/tests/check_app.py
@@ -77,6 +77,37 @@ jobs:
           path: |
             screen.png
             video.png
+          if-no-files-found: warn
+
+  black-screen:
+    name: Black screen (simulator)
+    runs-on: macos-26-intel # The Apple-chip Macs can have very long queues.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Touch the app and look at its pixels
+        run: |
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [d["udid"] for name in sorted(devices) if "iOS" in name for d in devices[name] if d["name"].startswith("iPhone")]
+          print(phones[-1])')
+          xcrun simctl boot "$UDID"
+          xcodebuild build-for-testing -quiet \
+            -project ios/UsbWebcam.xcodeproj -scheme UsbWebcam \
+            -destination "id=$UDID" -derivedDataPath build
+          xcrun simctl bootstatus "$UDID"
+          xcodebuild test-without-building \
+            -project ios/UsbWebcam.xcodeproj -scheme UsbWebcam \
+            -destination "id=$UDID" -derivedDataPath build -resultBundlePath result.xcresult
+      - name: Save the pictures for a look
+        if: always()
+        run: xcrun xcresulttool export attachments --path result.xcresult --output-path screens
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: black-screen-pictures
+          path: screens
           if-no-files-found: warn
 
   pc:

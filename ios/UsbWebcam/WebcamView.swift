@@ -3,28 +3,29 @@ import SwiftUI
 
 struct WebcamView: View {
     @StateObject private var webcam = Webcam()
+    @StateObject private var blackScreen = BlackScreen()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsSettings = false
 
     var body: some View {
-        GeometryReader { space in
-            let isTall = space.size.height > space.size.width
-            let layout = isTall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-            VStack(spacing: 10) {
-                StatusBar(webcam: webcam, showsSettings: $showsSettings)
-                layout {
-                    picture
-                    if showsSettings {
-                        SettingsPanel(webcam: webcam)
-                            .frame(width: isTall ? nil : 270, height: isTall ? space.size.height * 0.4 : nil)
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, isTall ? 12 : 0)
+        ZStack {
+            // Off while black, so the touches that wake the screen can't press anything.
+            controls.allowsHitTesting(blackScreen.phase == .off)
+            Color.black
+                .ignoresSafeArea()
+                .opacity(blackScreen.coversScreen ? 1 : 0)
+                .animation(
+                    .linear(duration: blackScreen.coversScreen ? BlackScreen.fadeInTime : BlackScreen.fadeOutTime),
+                    value: blackScreen.coversScreen
+                )
+                .onTapGesture(count: 2) { blackScreen.wake() }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(TouchWatcher { blackScreen.isTouched = $0 })
+        .statusBarHidden(blackScreen.coversScreen)
+        .persistentSystemOverlays(blackScreen.coversScreen ? .hidden : .automatic)
+        .onChange(of: webcam.isStreaming) { _, isStreaming in blackScreen.isStreaming = isStreaming }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            blackScreen.appChanged(to: phase)
             switch phase {
             case .active: webcam.start()
             case .background: webcam.stop()
@@ -33,11 +34,34 @@ struct WebcamView: View {
         }
     }
 
+    private var controls: some View {
+        GeometryReader { space in
+            let isTall = space.size.height > space.size.width
+            let layout = isTall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            VStack(spacing: 10) {
+                StatusBar(webcam: webcam, blackScreen: blackScreen, showsSettings: $showsSettings)
+                layout {
+                    picture
+                    if showsSettings {
+                        SettingsPanel(webcam: webcam, blackScreen: blackScreen)
+                            .frame(width: isTall ? nil : 270, height: isTall ? space.size.height * 0.4 : nil)
+                    }
+                }
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, isTall ? 12 : 0)
+        }
+        .background(Color.black.ignoresSafeArea())
+    }
+
     private var picture: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.09))
             if let session = webcam.source.previewSession {
-                CameraPreview(session: session, settings: webcam.settings, cameraChanges: webcam.cameraChanges) {
+                CameraPreview(
+                    session: session, settings: webcam.settings, cameraChanges: webcam.cameraChanges,
+                    isPaused: blackScreen.phase == .black
+                ) {
                     webcam.source.focus(on: $0)
                 }
             }
@@ -53,6 +77,7 @@ struct WebcamView: View {
 
 private struct StatusBar: View {
     @ObservedObject var webcam: Webcam
+    let blackScreen: BlackScreen
     @Binding var showsSettings: Bool
 
     var body: some View {
@@ -62,14 +87,14 @@ private struct StatusBar: View {
                 rates
                 Spacer(minLength: 0)
                 phone
-                settingsButton
+                buttons
             }
             // Not enough room when the phone is upright.
             VStack(spacing: 6) {
                 HStack {
                     connection
                     Spacer(minLength: 0)
-                    settingsButton
+                    buttons
                 }
                 HStack(spacing: 16) {
                     rates
@@ -110,14 +135,20 @@ private struct StatusBar: View {
         }
     }
 
-    private var settingsButton: some View {
-        Button { showsSettings.toggle() } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.title3)
-                .frame(width: 44, height: 44)
-                .background(showsSettings ? Color.cobalt : Color(white: 0.16), in: Circle())
+    private var buttons: some View {
+        HStack(spacing: 10) {
+            Button { blackScreen.turnOn() } label: { symbol("moon.fill", isOn: false) }
+                .accessibilityLabel("Black screen")
+            Button { showsSettings.toggle() } label: { symbol("slider.horizontal.3", isOn: showsSettings) }
+                .accessibilityLabel(showsSettings ? "Hide settings" : "Show settings")
         }
-        .accessibilityLabel(showsSettings ? "Hide settings" : "Show settings")
+    }
+
+    private func symbol(_ name: String, isOn: Bool) -> some View {
+        Image(systemName: name)
+            .font(.title3)
+            .frame(width: 44, height: 44)
+            .background(isOn ? Color.cobalt : Color(white: 0.16), in: Circle())
     }
 }
 
@@ -141,6 +172,8 @@ private struct CameraPreview: UIViewRepresentable {
     let settings: CameraSettings
     /// Only here so that the view updates once the camera has changed over.
     let cameraChanges: Int
+    /// Stops only this preview. The camera goes on filming for the PC.
+    let isPaused: Bool
     /// Gets the tapped point on the camera's sensor.
     let onTap: (CGPoint) -> Void
 
@@ -184,7 +217,10 @@ private struct CameraPreview: UIViewRepresentable {
     /// Shows what the PC gets, so it's upside down here if it is upside down there.
     func updateUIView(_ view: PreviewView, context: Context) {
         view.onTap = onTap
-        view.previewLayer.connection?.show(settings)
+        guard let connection = view.previewLayer.connection else { return }
+        connection.show(settings)
+        // Switching the camera makes a new connection, which starts out enabled.
+        if connection.isEnabled == isPaused { connection.isEnabled = !isPaused }
     }
 }
 

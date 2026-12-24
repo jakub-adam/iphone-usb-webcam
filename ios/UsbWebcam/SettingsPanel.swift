@@ -3,6 +3,7 @@ import SwiftUI
 /// The same controls as in the PC app, next to the picture so every change can be seen.
 struct SettingsPanel: View {
     @ObservedObject var webcam: Webcam
+    @ObservedObject var blackScreen: BlackScreen
 
     var body: some View {
         ScrollView {
@@ -37,6 +38,11 @@ struct SettingsPanel: View {
                     .buttonStyle(.bordered)
                     .tint(.cobaltLight)
                 Text("Tap the picture to focus on something.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Automatic black screen", isOn: $blackScreen.isAutomatic)
+                Text("Goes black after 10 seconds of video without a touch. The moon button does it right away. Double tap to wake the screen.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -20,6 +20,15 @@ final class Webcam: ObservableObject {
 
     let source: PictureSource
 
+    /// Video is on its way to the PC.
+    var isStreaming: Bool {
+        #if targetEnvironment(simulator)
+        return status.isConnected // Its encoder may give no video at all.
+        #else
+        return status.isConnected && status.fps > 0
+        #endif
+    }
+
     /// So few frames may be on their way that delay can't build up: a tenth of a second.
     private static let maxWaitingFrames = 6
 
