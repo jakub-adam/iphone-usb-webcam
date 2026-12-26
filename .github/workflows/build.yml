@@ -43,7 +43,7 @@ jobs:
       - name: Install the video libraries
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q $(grep -E '^(av|numpy)==' pc/requirements.txt)
+          "$RUNNER_TEMP/venv/bin/pip" install -q $(grep -E '^(av|numpy|opencv-python-headless)==' pc/requirements.txt)
       - name: Build for the simulator
         run: |
           xcodebuild build \
