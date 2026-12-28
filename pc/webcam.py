@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from filters import GALLERY, Sticker, example
+from microphone import CABLE_PAGE
 from receiver import Receiver, now_us
 
 ICON = Path(__file__).parent / "assets" / "icon.ico"
@@ -59,6 +61,8 @@ QToolButton:hover { background: #22304a; }
 QToolButton:focus { border-color: #8cb4ff; }
 QToolButton:checked { background: #0047ab; color: white; }
 QScrollArea { border: none; }
+QProgressBar { background: #1a2130; border: none; border-radius: 4px; }
+QProgressBar::chunk { background: #8cb4ff; border-radius: 4px; }
 QScrollBar:vertical { background: transparent; width: 10px; }
 QScrollBar::handle:vertical { background: #2c3950; border-radius: 4px; min-height: 40px; margin: 0 1px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
@@ -268,6 +272,79 @@ class CameraControls(QWidget):
         self.show_brightness(tenths)
 
 
+class MicrophoneControls(QWidget):
+    """Switches the iPhone's microphone and shows whether it hears something."""
+
+    LEVEL_EVERY = 60  # milliseconds
+
+    def __init__(self, receiver: Receiver):
+        super().__init__()
+        self.receiver = receiver
+        self.changed_at = 0.0
+        self.switch = QPushButton("Microphone", checkable=True, toolTip="Uses the iPhone as a microphone too.")
+        self.clear = QPushButton("Clear voice", checkable=True, toolTip="The iPhone takes noise and echo out of your voice.")
+        self.switch.clicked.connect(lambda on: self.change("microphone", on))
+        self.clear.clicked.connect(lambda on: self.change("clearVoice", on))
+        self.level = QProgressBar(maximum=100, textVisible=False)
+        self.level.setAccessibleName("Microphone level")
+        self.level.setFixedSize(140, 8)
+        self.text = QLabel(objectName="caption", openExternalLinks=True)
+        self.text.setTextFormat(Qt.TextFormat.RichText)
+        self.text.setWordWrap(True)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        layout.addWidget(self.switch)
+        layout.addWidget(self.clear)
+        layout.addSpacing(8)
+        layout.addWidget(self.level)
+        layout.addSpacing(8)
+        layout.addWidget(self.text, stretch=1)
+        self.timer = QTimer(self, interval=self.LEVEL_EVERY)
+        self.timer.timeout.connect(self.show_level)
+        self.refresh()
+
+    def change(self, name: str, on: bool):
+        self.changed_at = time.monotonic()
+        self.receiver.change(**{name: on})
+
+    def show_level(self):
+        # In decibels, like ears hear it: from -60 (silence) to 0 (as loud as it goes).
+        peak = self.receiver.microphone.buffer.level if self.receiver.microphone.is_live else 0
+        self.level.setValue(round(max(0, 100 + 100 / 60 * 20 * np.log10(peak))) if peak > 0 else 0)
+
+    def refresh(self):
+        settings = self.receiver.settings or {}
+        knows_it = "microphone" in settings
+        on = bool(settings.get("microphone"))
+        self.switch.setEnabled(knows_it)
+        self.clear.setEnabled(on)
+        if time.monotonic() - self.changed_at >= CameraControls.ANSWER_TIME:
+            self.switch.setChecked(on)
+            self.clear.setChecked(on and bool(settings.get("clearVoice")))
+        self.level.setVisible(on)
+        if on != self.timer.isActive():
+            self.timer.start() if on else self.timer.stop()
+        self.text.setText(self._message(bool(settings), knows_it, on))
+
+    def _message(self, connected: bool, knows_it: bool, on: bool) -> str:
+        microphone = self.receiver.microphone
+        if connected and not knows_it:
+            return "The microphone needs the newer USB Webcam app on the iPhone."
+        if not on:
+            return ""
+        if problem := self.receiver.stats.phone.get("microphoneProblem"):
+            return problem
+        if not microphone.is_live:
+            return "Waiting for the iPhone's microphone. Look at the phone in case it asks for permission."
+        if microphone.problem:
+            link = f' <a style="color: #8cb4ff" href="{CABLE_PAGE}">Get it here</a>' if not microphone.is_installed else ""
+            return microphone.problem + link
+        delay = f" Delay {microphone.delay_ms:.0f} ms." if microphone.delay_ms is not None else ""
+        return f"Pick <b>CABLE Output</b> as the microphone in OBS or Discord.{delay}"
+
+
 class FilterGallery(QWidget):
     """All filters with a picture of each. They run on the PC, the phone knows nothing of them."""
 
@@ -396,6 +473,8 @@ class Window(QWidget):
         layout.addLayout(self.middle, stretch=1)
         self.controls = CameraControls(receiver)
         layout.addWidget(self.controls)
+        self.microphone = MicrophoneControls(receiver)
+        layout.addWidget(self.microphone)
         layout.addLayout(bottom)
 
         # Looks for a new picture every few milliseconds, so none waits long.
@@ -453,6 +532,7 @@ class Window(QWidget):
                 self.stack.setCurrentWidget(self.empty)
 
         self.controls.refresh()
+        self.microphone.refresh()
         # Always says which one is on, so nobody joins a call as a clown by accident.
         chosen = self.receiver.filters.chosen
         self.filter_button.setText(f"Filter: {chosen}" if chosen else "Filters")

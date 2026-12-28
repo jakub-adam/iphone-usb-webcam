@@ -6,16 +6,20 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import filters
+import microphone
 import protocol
 import receiver
 import usbmux
 import virtual_camera
 from fake_phone import FakePhone, make_video
 from fake_usbmux import FakeUsbmux
+from test_microphone import FakeOutput
 
 # Keeps the test pictures out of the real cameras, which another program may be showing.
 virtual_camera.NAME = f"iPhoneWebcam.Test{os.getpid()}"
@@ -71,6 +75,33 @@ class ReceiverTest(unittest.TestCase):
         self.addCleanup(pc.stop)
         pc.start()
         return pc
+
+    def test_microphone_sound_reaches_windows(self):
+        outputs = []
+
+        def open_output(callback):
+            outputs.append(FakeOutput(callback))
+            return outputs[-1]
+
+        with (
+            mock.patch.object(microphone.Microphone.__init__, "__defaults__", (open_output, lambda: True)),
+        ):
+            phone = FakePhone(self.frames).start()
+            pc = self.connect(phone)
+        time.sleep(1.5)
+        self.assertFalse(pc.microphone.is_live)  # off until somebody asks for it
+        self.assertEqual(outputs, [])
+        pc.change(microphone=True)
+        time.sleep(2.5)
+        self.assertTrue(pc.settings["microphone"])
+        self.assertTrue(pc.microphone.is_live)
+        self.assertAlmostEqual(np.abs(np.concatenate(outputs[0].sound)).max(), 8000 / 32768, places=2)
+        self.assertGreater(pc.microphone.delay_ms, 10)
+        self.assertLess(pc.microphone.delay_ms, 150)
+        self.assertGreater(pc.stats.fps, 50)  # the video goes on
+        pc.change(microphone=False)
+        time.sleep(1)
+        self.assertFalse(pc.microphone.is_live)
 
     def assert_lost(self, pc, phone, missing=0):
         """A busy test computer may make the phone skip frames. Those count as lost too, but no others."""

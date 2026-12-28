@@ -53,6 +53,20 @@ The delay in the window runs from the camera's timestamp until the picture is ha
 
 The filters run on the PC only. Clear pictures of a face from the front work best. The pictures are from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), and the face finder is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet). Both have the MIT licence.
 
+### Microphone
+
+**Microphone** in either app also sends the iPhone's sound. It starts switched off, and the iPhone only listens while the PC is connected.
+
+Windows can't get a new microphone without a driver, so this needs the free [VB-CABLE](https://vb-audio.com/Cable/):
+
+1. Download and unzip it, right-click `VBCABLE_Setup_x64.exe` and choose **Run as administrator**. Restart Windows afterwards.
+2. If Windows now plays all sound into "CABLE Input", pick your headphones again in **Settings > System > Sound**.
+3. In OBS or Discord, pick **CABLE Output** as the microphone.
+
+**Clear voice** lets the iPhone take noise and echo out of your voice. For the strongest version, tap **Voice Isolation** in the phone's settings panel and pick it there. iOS doesn't let an app do that by itself.
+
+The sound never plays on your speakers.
+
 ### Black screen
 
 Ten seconds after the video starts, the iPhone's screen turns black to save heat and battery. The video goes on. Double tap to get the screen back. A single touch does nothing, although iOS may show its thin line at the bottom edge for a moment.
@@ -77,4 +91,4 @@ Without it, or without the phone, the cameras show a "not connected" picture. To
 py -m unittest discover -s pc/tests -v
 ```
 
-They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that it connects to the PC code, obeys its settings and remembers them. A second check touches the app and looks at the pixels of the black screen.
+They need the packages in `pc/requirements.txt`. A pretend iPhone sends the video, so no real one is needed. GitHub also runs the iPhone app in a simulator and checks that it connects to the PC code, obeys its settings, sends sound only when asked and remembers everything. A second check touches the app and looks at the pixels of the black screen.

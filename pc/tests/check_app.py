@@ -1,6 +1,7 @@
 """Checks the real iPhone app, running in the simulator, against this PC code.
 
-It has to connect, obey settings and still know them after a reconnect. Video is only
+It has to connect, obey settings, send sound only when asked, and still know its settings after a
+reconnect. Without a microphone the simulator sends a tone. Video is only
 reported: the simulator has no video chip, and on GitHub's Macs its encoder gives nothing.
 Real phones do that part.
 
@@ -44,6 +45,18 @@ def main() -> bool:
     obeyed = wait_for(lambda: has_wanted(pc), 20)
     print(f"Obeyed the new settings: {obeyed}. Settings: {pc.settings}")
 
+    quiet = pc.microphone.buffer.level == 0 and not pc.microphone.is_live
+    pc.change(microphone=True)
+    heard = wait_for(lambda: pc.microphone.is_live and pc.microphone.buffer._written > 48_000, 40)
+    buffer = pc.microphone.buffer
+    print(f"Quiet before, then sound: {quiet}, {heard}. {buffer._written} samples at {buffer._rate:.0f} Hz, level {buffer.level:.2f}")
+    pc.change(clearVoice=False)
+    time.sleep(2)
+    still = wait_for(lambda: pc.microphone.is_live, 20)
+    pc.change(microphone=False)
+    silent = wait_for(lambda: pc.settings and not pc.settings["microphone"] and not pc.microphone.is_live, 20)
+    print(f"Sound without clear voice, then off: {still}, {silent}. Phone says: {pc.stats.phone}")
+
     picture = None
     if wait_for(lambda: pc.stats.received > 30, 40):
         picture = pc.take_picture()
@@ -59,7 +72,7 @@ def main() -> bool:
     remembered = wait_for(lambda: has_wanted(pc), 90)  # GitHub's Macs can be very slow
     print(f"Connected again and remembered them: {remembered}. {pc.message}. Settings: {pc.settings}")
     pc.stop()
-    return obeyed and remembered
+    return obeyed and quiet and heard and still and silent and remembered
 
 
 if __name__ == "__main__":

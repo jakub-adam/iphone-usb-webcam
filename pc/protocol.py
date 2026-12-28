@@ -17,7 +17,8 @@ HELLO = 1
 VIDEO = 2
 PONG = 3
 STATUS = 4
-SETTINGS = 5  # what the camera is set to, sent on connect and after every change
+SETTINGS = 5  # what the phone is set to, sent on connect and after every change
+AUDIO = 6
 # PC -> iPhone
 PING = 16
 ACK = 17
@@ -27,6 +28,7 @@ FOCUS = 19  # a point of the picture as x and y from 0 to 1, or nothing for auto
 HEADER = struct.Struct("<IB3x")
 VIDEO_HEADER = struct.Struct("<IBB2xqq")  # number, keyframe, codec, capture time, send time
 CODECS = ("h264", "hevc")
+AUDIO_HEADER = struct.Struct("<Iq")  # samples per second, when the first was heard; then 16-bit mono sound
 PONG_BODY = struct.Struct("<qq")  # PC time from the ping, phone time
 PING_BODY = struct.Struct("<q")  # PC time
 ACK_BODY = struct.Struct("<I")  # frame number
@@ -66,6 +68,10 @@ def pack_video(frame: VideoFrame) -> bytes:
     return pack(VIDEO, head + frame.data)
 
 
+def pack_audio(rate: int, heard_at: int, sound: bytes) -> bytes:
+    return pack(AUDIO, AUDIO_HEADER.pack(rate, heard_at) + sound)
+
+
 def pack_json(kind: int, message: dict) -> bytes:
     return pack(kind, json.dumps(message).encode())
 
@@ -75,6 +81,13 @@ def unpack_video(payload: bytes) -> VideoFrame:
     if codec >= len(CODECS):
         raise ProtocolError("The iPhone app sends a kind of video this PC app doesn't know.")
     return VideoFrame(number, bool(is_keyframe), captured_at, sent_at, payload[VIDEO_HEADER.size :], CODECS[codec])
+
+
+def unpack_audio(payload: bytes) -> tuple[int, int, bytes]:
+    rate, heard_at = AUDIO_HEADER.unpack_from(payload)
+    if not 8_000 <= rate <= 192_000:
+        raise ProtocolError(f"The iPhone's sound has an impossible speed ({rate}).")
+    return rate, heard_at, payload[AUDIO_HEADER.size :]
 
 
 def read_message(stream) -> tuple[int, bytes] | None:

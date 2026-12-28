@@ -64,7 +64,7 @@ class FakePhone:
         self.focus: list[dict] = []
         self.settings = {
             "lens": "wide", "resolution": "1080p", "stabilise": False, "portrait": False,
-            "flip": False, "mirror": False, "brightness": 0,
+            "flip": False, "mirror": False, "brightness": 0, "microphone": False, "clearVoice": True,
         }  # fmt: skip
         self.fps = fps
         self.drop = set(drop)
@@ -141,6 +141,14 @@ class FakePhone:
                 status = {"heat": "nominal", "battery": 84, "skipped": self.skipped}
                 with lock:
                     client.sendall(protocol.pack_json(protocol.STATUS, status))
+
+            if self.settings["microphone"]:
+                # A tone, in pieces as long as a frame.
+                count = 48_000 // self.fps
+                places = np.arange(source * count, (source + 1) * count)
+                tone = (8000 * np.sin(2 * np.pi * 440 / 48_000 * places)).astype("<i2").tobytes()
+                with lock:
+                    client.sendall(protocol.pack_audio(48_000, phone_time() - 1_000_000 // self.fps, tone))
 
             source += 1
             if frames is not self.videos[self.settings["resolution"]]:

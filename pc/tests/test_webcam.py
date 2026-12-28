@@ -66,6 +66,28 @@ class HiddenWindowTest(unittest.TestCase):
         self.assertIsNone(self.window.receiver.filters.chosen)
         self.assertEqual(self.window.filter_button.text(), "Filters")
 
+    def test_microphone_row_says_what_to_do(self):
+        row, receiver = self.window.microphone, self.window.receiver
+        self.assertFalse(row.switch.isEnabled())
+        receiver.settings = {"lens": "wide"}  # an iPhone app from before the microphone
+        row.refresh()
+        self.assertFalse(row.switch.isEnabled())
+        self.assertIn("newer", row.text.text())
+        receiver.settings = {"microphone": False, "clearVoice": True}
+        row.refresh()
+        self.assertTrue(row.switch.isEnabled())
+        self.assertFalse(row.clear.isEnabled())
+        receiver.settings = {"microphone": True, "clearVoice": True}
+        receiver.microphone.is_installed = False
+        receiver.microphone.problem = "Windows needs VB-CABLE."
+        receiver.microphone._last_sound = time.monotonic()
+        row.refresh()
+        self.assertTrue(row.switch.isChecked() and row.clear.isChecked())
+        self.assertIn("vb-audio.com", row.text.text())
+        receiver.microphone.problem = None
+        row.refresh()
+        self.assertIn("CABLE Output", row.text.text())
+
     def test_minimising_hides_and_opening_brings_it_back(self):
         self.window.showMinimized()
         self.wait_until(lambda: not self.window.isVisible())

@@ -18,6 +18,7 @@ from av.codec.hwaccel import HWAccel
 import protocol
 import usbmux
 from filters import FilterStage
+from microphone import Microphone
 from virtual_camera import VirtualCamera
 
 HELP = {
@@ -131,6 +132,7 @@ class Receiver:
         self.settings: dict | None = None  # what the phone says it is set to
         self.camera = VirtualCamera()
         self.filters = FilterStage()
+        self.microphone = Microphone(now_us)
         self._next_service_start = 0.0
         self._service_ready_by = 0.0
         self._thread = threading.Thread(target=self._run, name="receiver", daemon=True)
@@ -148,6 +150,7 @@ class Receiver:
                 pass
         if self._thread.is_alive():
             self._thread.join(timeout=3)
+        self.microphone.stop()
 
     def take_picture(self) -> Picture | None:
         """The newest picture, once. Older ones that nobody took are gone."""
@@ -261,6 +264,10 @@ class Receiver:
             elif kind == protocol.PONG:
                 sent, phone_time = protocol.PONG_BODY.unpack(payload)
                 clock.add(sent, phone_time, now_us())
+
+            elif kind == protocol.AUDIO:
+                rate, heard_at, sound = protocol.unpack_audio(payload)
+                self.microphone.hear(sound, rate, clock.to_pc(heard_at) if clock.is_ready else None)
 
             elif kind == protocol.SETTINGS:
                 self.settings = json.loads(payload)

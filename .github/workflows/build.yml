@@ -63,7 +63,8 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/UsbWebcam.app
-          xcrun simctl launch "$UDID" io.github.jakub-adam.usbwebcam -automaticBlackScreen NO
+          xcrun simctl privacy "$UDID" grant microphone io.github.jakub-adam.usbwebcam
+          xcrun simctl launch --stdout="$PWD/app.log" "$UDID" io.github.jakub-adam.usbwebcam -automaticBlackScreen NO
           python3 pc/tests/fake_usbmux.py 27099 &
           (sleep 8; xcrun simctl io "$UDID" screenshot screen.png) &
           USBMUXD_SOCKET_ADDRESS=127.0.0.1:27099 "$RUNNER_TEMP/venv/bin/python" pc/tests/check_app.py
@@ -77,6 +78,7 @@ jobs:
           path: |
             screen.png
             video.png
+            app.log
           if-no-files-found: warn
 
   black-screen:
