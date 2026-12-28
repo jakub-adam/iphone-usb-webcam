@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// The same controls as in the PC app, next to the picture so every change can be seen.
@@ -40,6 +41,20 @@ struct SettingsPanel: View {
                 Text("Tap the picture to focus on something.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+
+                Toggle("Microphone", isOn: setting(\.microphone))
+                if webcam.settings.microphone {
+                    Toggle("Clear voice", isOn: setting(\.clearVoice))
+                    if webcam.settings.clearVoice {
+                        Button("Voice Isolation") { AVCaptureDevice.showSystemUserInterface(.microphoneModes) }
+                            .buttonStyle(.bordered)
+                            .tint(.cobaltLight)
+                            .disabled(!webcam.status.isConnected)
+                    }
+                }
+                Text(webcam.status.microphoneProblem ?? "Sends your voice to the PC. Clear voice takes out noise and echo. Voice Isolation is the strongest: iOS only lets you pick it yourself, while the PC is connected.")
+                    .font(.footnote)
+                    .foregroundStyle(webcam.status.microphoneProblem == nil ? Color.secondary : Color.orange)
 
                 Toggle("Automatic black screen", isOn: $blackScreen.isAutomatic)
                 Text("Goes black after 10 seconds of video without a touch. The moon button does it right away. Double tap to wake the screen.")

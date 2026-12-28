@@ -8,6 +8,7 @@ final class Webcam: ObservableObject {
         var fps = 0
         var megabits = 0.0
         var problem: String?
+        var microphoneProblem: String?
     }
 
     @Published private(set) var status = Status()
@@ -42,6 +43,7 @@ final class Webcam: ObservableObject {
     /// Camera, encoder results and USB all meet on this queue.
     private let queue = DispatchQueue(label: "video", qos: .userInteractive)
     private let server: StreamServer
+    private let microphone: Microphone
     private var encoder: VideoEncoder?
     private var framesInEncoder = 0
     private var lastEncoderResult: Int64 = 0
@@ -52,6 +54,8 @@ final class Webcam: ObservableObject {
     private var cameraProblem: String?
     private var usbProblem: String?
     private var encoderProblem: String?
+    private var microphoneProblem: String?
+    private var microphoneSettings = CameraSettings()
     private var timer: Timer?
 
     init() {
@@ -61,6 +65,7 @@ final class Webcam: ObservableObject {
         source = CameraSource(queue: queue)
         #endif
         server = StreamServer(queue: queue)
+        microphone = Microphone(queue: queue)
 
         source.onPicture = { [weak self] in self?.handle($0, at: $1, capturedAt: $2) }
         source.onApplied = { [weak self] in
@@ -69,7 +74,14 @@ final class Webcam: ObservableObject {
         source.onProblem = { [weak self] in self?.cameraProblem = $0 }
         server.onProblem = { [weak self] in self?.usbProblem = $0 }
         server.onConnect = { [weak self] in self?.pcConnected() }
-        server.onDisconnect = { [weak self] in self?.encoder = nil }
+        server.onDisconnect = { [weak self] in
+            self?.encoder = nil
+            self?.updateMicrophone()
+        }
+        microphone.onProblem = { [weak self] in self?.microphoneProblem = $0 }
+        microphone.onSound = { [weak self] sound, rate, heardAt in
+            self?.server.send(StreamProtocol.audio(sound, rate: rate, heardAt: heardAt))
+        }
         server.onChange = { [weak self] changes in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -88,7 +100,8 @@ final class Webcam: ObservableObject {
                 }
             }
         }
-        source.apply(settings)
+        source.apply(settings.forCamera)
+        microphoneSettings = settings
     }
 
     func start() {
@@ -122,7 +135,12 @@ final class Webcam: ObservableObject {
         if newSettings != settings {
             settings = newSettings
             newSettings.save()
-            source.apply(newSettings)
+            source.apply(newSettings.forCamera)
+            if newSettings.microphone { Microphone.askForPermission() }
+            queue.async {
+                self.microphoneSettings = newSettings
+                self.updateMicrophone()
+            }
         }
         sendSettings()
     }
@@ -139,8 +157,16 @@ final class Webcam: ObservableObject {
         encoder = nil
         encoderProblem = nil
         lastEncoderFailure = 0
+        updateMicrophone()
         sendJSON(.hello, ["version": StreamProtocol.version])
         DispatchQueue.main.async { self.sendSettings() }
+    }
+
+    /// It only listens while there is a PC to listen for.
+    private func updateMicrophone() {
+        microphone.update(
+            isOn: microphoneSettings.microphone && server.isConnected, clearVoice: microphoneSettings.clearVoice
+        )
     }
 
     /// An encoder that fits the picture. Makes a new one if the size changed or the old one got stuck.
@@ -226,13 +252,15 @@ final class Webcam: ObservableObject {
                 isConnected: self.server.isConnected,
                 fps: self.framesThisSecond,
                 megabits: Double(self.bytesThisSecond) * 8 / 1_000_000,
-                problem: self.cameraProblem ?? self.encoderProblem ?? self.usbProblem
+                problem: self.cameraProblem ?? self.encoderProblem ?? self.usbProblem,
+                microphoneProblem: self.microphoneProblem
             )
             self.framesThisSecond = 0
             self.bytesThisSecond = 0
             var message = phoneState
             message["skipped"] = self.skippedFrames + self.source.droppedPictures
             message["problem"] = status.problem
+            message["microphoneProblem"] = status.microphoneProblem
             self.sendJSON(.status, message)
             DispatchQueue.main.async {
                 if self.status != status { self.status = status }

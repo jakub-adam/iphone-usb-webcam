@@ -36,6 +36,18 @@ struct CameraSettings: Codable, Equatable {
     var mirror = false
     /// Added to the automatic exposure. Each 1.0 doubles the light.
     var brightness = 0.0
+    /// Off until somebody asks for it.
+    var microphone = false
+    /// Takes noise and echo out of the voice.
+    var clearVoice = true
+
+    /// Without what the camera doesn't care about, so the microphone never makes it start over.
+    var forCamera: CameraSettings {
+        var settings = self
+        settings.microphone = false
+        settings.clearVoice = true
+        return settings
+    }
 
     /// How far the camera's picture is turned clockwise.
     var angle: CGFloat { (portrait ? 90 : 0) + (flip ? 180 : 0) }

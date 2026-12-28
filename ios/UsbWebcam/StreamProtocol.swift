@@ -14,7 +14,7 @@ enum StreamProtocol {
     static let maxIncomingPayload = 1024
 
     enum Kind: UInt8 {
-        case hello = 1, video = 2, pong = 3, status = 4, settings = 5
+        case hello = 1, video = 2, pong = 3, status = 4, settings = 5, audio = 6
         case ping = 16, ack = 17, change = 18, focus = 19
     }
 
@@ -37,6 +37,14 @@ enum StreamProtocol {
         data.append(littleEndian: sentAt)
         data.append(frame.data)
         return data
+    }
+
+    static func audio(_ sound: Data, rate: Double, heardAt: Int64) -> Data {
+        var payload = Data(capacity: 12 + sound.count)
+        payload.append(littleEndian: UInt32(rate))
+        payload.append(littleEndian: heardAt)
+        payload.append(sound)
+        return message(.audio, payload)
     }
 
     static func pong(pcTime: Data) -> Data {
